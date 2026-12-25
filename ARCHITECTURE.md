@@ -1,0 +1,227 @@
+# Krikbuzz Live architecture
+
+**Proposed design · Full Stack Developer, Build · 25 December 2026**
+
+This document describes the intended system. The [implementation plan](implementation.md) maps it to Accio's scoring checklist, test locations, external accounts and submission rules. Replace planned choices with actual deployment details and measured results before submission.
+
+## Evaluator notes
+
+**₹0 submission design · No live results yet.** This project targets the complete mandatory API on one public URL using unbilled free services. The table identifies how to verify each requirement and the limitations of this design. A failure remains a failure under the rubric. No scoring exception is assumed.
+
+| Area | Planned public behavior and limits | Evidence to publish before submission |
+|---|---|---|
+| M1, M4 | Server-enforced roles and transactional predictions. Free compute time could affect password hashing under concurrency. | Report auth status codes, observed sign-in latency and results of racing 20 duplicate predictions. |
+| M2, M3 | An alarm targets 2.5 seconds between balls even without viewers. Alarms can be delayed. Exhausted daily limits may interrupt play or replay. No guaranteed uptime or subsecond delivery. | Report test window, longest idle and active ball gaps, sequence continuity, maximum latency across 50 clients, missed counts and disconnect recovery. Disclose any interval over 3 seconds or live latency of 1 second or more. |
+| M5 | Gemini screens eligible chat. If quota runs out, unchecked messages are temporarily unavailable. | Show approved fan-out, 422 for abuse, 429 for the sixth attempt and any actual provider outages. |
+| M6 | Attempt a grounded Gemini line per ball asynchronously. On limited quota, reuse validated AI wording for equivalent facts or show explicit factual fallback. Cached wording is not a fresh generation. Q&A supports verified statistical intents. | Report total balls, fresh AI lines, reused lines, pending and fallback counts. Mark any unmet per-ball generation as partial. Include unsupported question tests. |
+| M7 | Mobile, desktop, connection state and accessible interaction | Record browsers, mobile widths, keyboard and offline findings, test commands and commit. |
+| G1 | **Outside the public design.** One match object handles all fans. No two-instance Redis deployment is claimed. | A local two-process Redis exercise, if completed, is reported separately. This is a topology choice within the free deployment, not a claim that Redis always costs money. |
+| G2 | Attempt a summary with three verified highlights if Gemini quota permits | Distinguish AI summaries from recorded score facts. Report coverage per completed innings. |
+| Bonuses | Offline public scorecard, opt-in wicket push and voice input on supported devices | Mark each independently with device, permission state and observed result. |
+
+**Release instruction.** Replace planning language with measurements for the deployed commit and date. Use “passed on live link”, “partial”, “failed”, “local only” or “untested” per feature. Include the actual limit, affected time window, visible behavior and reproduction steps. If the cause is unknown, say so. Link this section from the README. No exception is justified solely by using a free plan.
+
+## Boundaries and deployment
+
+Publish the React build and Worker together on one free `workers.dev` hostname. [Static Assets](https://developers.cloudflare.com/workers/static-assets/) serves the UI. Route `/api/*` and `/ws` to the Worker before SPA fallback. Use SQLite-backed Durable Objects on Workers Free. A Durable Object is the server responsible for one named resource with private, persistent storage. Here a single `MatchRoom` owns `demo` and a separate `Identity` handles account operations when needed.
+
+```mermaid
+flowchart TD
+    Fan["React, mobile or desktop"] -->|"HTTPS and WSS"| Edge["Cloudflare Workers Free"]
+    Edge --> Assets["Vite static assets"]
+    Edge -->|"Signup and login"| Auth["Identity object and SQLite users"]
+    Edge -->|"HTTP and WebSocket upgrade"| Room["MatchRoom named demo"]
+    Alarm["Self-scheduled alarm"] --> Room
+    Room -->|"schedule next tick"| Alarm
+    Room <-->|"atomic changes and replay"| Data[("Private SQLite match history")]
+    Room -->|"after commit"| Sockets["Connected fans"]
+    Room -->|"quota checked, no credentials or personal data"| AI["Gemini free tier"]
+    Room -->|"opt-in wickets"| Push["Browser push service"]
+    Fan <--> Cache[("IndexedDB and cached shell")]
+```
+
+The Worker verifies bearer credentials before forwarding trusted identity to the match. Strip client-supplied identity headers. The match object owns sequence allocation, prediction eligibility and the score. Never wait on a model call inside a delivery transaction. Use the [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) and store small session attachments. Anonymous viewers do not invoke the identity object.
+
+## Free tier capacity
+
+Estimates below assume an otherwise unused free account, one continuously active match and a 2.5-second schedule. Verify the [Durable Object counters and billing units](https://developers.cloudflare.com/durable-objects/platform/pricing/), [storage limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) against deployment metrics. These are planning estimates.
+
+| Resource | Published free allowance | Forecast and verification |
+|---|---|---|
+| Worker HTTP requests | 100,000/day, 10 ms CPU per request | Keep the router thin. No repeated score polling. Test actual CPU and subrequests. |
+| Durable Object requests | 100,000/day | 34,560 alarms/day before retries. Allow for HTTP, upgrades, inter-object calls, incoming socket traffic and optional recovery checks. Outbound socket sends are excluded from request billing. |
+| Durable Object duration | 13,000 GB-s/day | 86,400 seconds × 0.128 GB gives about 11,059 GB-s/day for a continuously resident match. Keep identity short-lived. Two full-time objects would exceed this estimate. |
+| SQLite writes | 100,000 rows/day | One block write and one `setAlarm` write per delivery give 69,120/day. About 30,880 remain for all other operations, including indexes, users, chat, predictions, AI patches, retries and deletes. Measure real writes. |
+| SQLite reads | 5 million rows/day | Read indexed ranges of blocks. Keep the current scoreboard in memory and bound historical reads to the requested range. Test large `since=0` joins and count rows read. |
+| Storage | 1 GB per object and 5 GB per account | Up to 1,313,280 deliveries over 38 full days. At 400 stored bytes each, about 525 MB before overhead. Measure database size per 10,000 deliveries including metadata and non-ball records. |
+| Gemini | Project and model specific | Check [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) for requests/minute, tokens/minute and daily requests. Count all four tasks, including retries. |
+
+A separate ball insert, scoreboard update and alarm every tick would already cost 103,680 writes/day. Instead append to one small record containing the current checkpoint. Avoid extra per-ball jobs, metrics writes or index updates. Keep a reserve for auth, chat, prediction settlement and replay. When approaching limits, disable optional summaries and nonessential background work first. If core writes fail, report the last confirmed score and degraded service. Verify recovery after limits reset at 00:00 UTC. Never invent missed balls or timestamps, discard history to conceal gaps, enable paid spillover or bypass quotas.
+
+## HTTP and WebSocket contract
+
+Expose these paths at the root of the submitted origin. Use JSON and `Authorization: Bearer <token>` on protected HTTP requests. Preserve required keys exactly. Additional fields shown below are design choices where the brief is silent.
+
+| Method and path | Input and access | Success and contract checks |
+|---|---|---|
+| `GET /api/health` | Public | 200 with exactly `{"status":"ok"}` when healthy |
+| `POST /api/auth/signup` | Public, `{email,password,name}` | 201 with `{token,user}`, user is a fan |
+| `POST /api/auth/login` | Public, `{email,password}` | 200 with `{token,user}` |
+| `GET /api/matches` | Public | 200 with `{matches:[...]}`, always includes `id: "demo"` |
+| `GET /api/matches/:id/balls?since=<seq>` | Public, nonnegative safe integer | 200 with `{balls:[...]}`, every committed sequence strictly greater than cursor through the captured boundary, ascending |
+| `WS /ws?matchId=<id>&since=<seq>` | Public, raw JSON over WSS in production | Every ball has top-level `type: "ball"` and increasing integer `seq`. Replay first, live second. |
+| `POST /api/matches/:id/predictions` | Fan or admin, `{innings,over,bucket}` | 201 with accepted prediction. Bucket is exactly `"0-5"`, `"6-10"` or `"11+"`. |
+| `GET /api/matches/:id/leaderboard` | Public | 200 with `{leaderboard:[...]}` sorted by points and deterministic tiebreakers |
+| `POST /api/matches/:id/chat` | Fan or admin, `{text}` | 201 with approved message. Abuse returns 422, sixth message inside 10 seconds returns 429. |
+| `POST /api/matches/:id/ask` | Public with usage limit, `{question}` | 200 with `{answer:"..."}` for a grounded response or explicit refusal |
+| `POST /api/matches/:id/simulate` | Verified admin only | 200 with the committed delivery using the same transaction as automatic play. Reject missing identity with 401 and a fan with 403. |
+
+**Additional reads.** `GET /api/matches/:id` returns one consistent snapshot containing the scoreboard, current cycle, innings, legal count, recent balls, next eligible prediction target and `lastSeq`. Add reads for scorecard, chat history, summaries, own predictions and `/api/auth/me`. Push subscription creation and removal require a verified account. Never require a login for the official live feed or replay.
+
+**Failure shape.** Use `{error:{code,message}}` with safe messages. Return 400 for invalid inputs, 401 for invalid identity, 403 for insufficient privileges, 404 for unknown match, 409 for duplicates or closed predictions, 422 for abuse, 429 with retry guidance for throttling, 503 for unavailable dependencies and 500 for unexpected failures. Reject invalid upgrades before opening a socket. A future cursor requires a fresh snapshot. Never silently skip a range.
+
+### Ball payload example
+
+This is an illustrative first delivery. Replayed and live balls use the same serializer. Sequence is per match across both innings and all cycles.
+
+```json
+{
+  "type": "ball",
+  "matchId": "demo",
+  "seq": 1,
+  "cycle": 1,
+  "innings": 1,
+  "over": 1,
+  "deliveryInOver": 1,
+  "legal": true,
+  "batter": "A. Rao",
+  "bowler": "T. Singh",
+  "batRuns": 4,
+  "extras": 0,
+  "extraType": null,
+  "wicket": false,
+  "score": { "runs": 4, "wickets": 0, "legalBalls": 1, "overs": "0.1", "runRate": 24 },
+  "occurredAt": "2026-12-25T12:00:00.000Z"
+}
+```
+
+Additional event types include `commentary` with `ballSeq`, `chat` with a message ID, `leaderboard`, `innings_end`, `innings_summary`, `match_end` and `match_restart`. Only a ball advances the replay cursor. Key delayed updates to their original cycle and delivery. Refresh chat, leaderboard and pending commentary via HTTP after reconnect. Keep personal results on authenticated reads. Do not broadcast tokens, emails or private prediction choices.
+
+## Database invariants
+
+Use built-in SQLite with versioned schema migrations and bound parameters. The two objects have separate databases. Cross-object references use stable user IDs and public display names. They do not require distributed commits.
+
+| Record | Stored facts and invariants |
+|---|---|
+| Identity · `users` | ID, unique normalized email, display name, password hash and fan role. Explicit admin identity configured privately. |
+| Match · `ball_blocks` | Integer primary key `floor((seq - 1) / 64)`. Each record holds up to 64 compact immutable delivery facts, last sequence, after-ball checkpoint, actual write time and next due time. One insert or update per tick. |
+| Match · `innings` | Cycle and innings key, first and last sequence, target, end reason, final score and result. Save at innings boundaries. Current state lives in the latest block. |
+| Match · `predictions` | Unique user, cycle, innings and over within this match. Bucket, settlement state, awarded points and time. |
+| Match · `chat_messages` and `chat_limits` | Approved text with stable ID and time. Separate short rolling history of submission timestamps per user. Never persist rejected message content. |
+| Match · `commentary` | Batched per-block patches keyed by sequence, source, model and version. A ball without a patch remains pending or uses an explicitly identified fallback. |
+| Match · `innings_summaries` | One per innings with exactly three verified fact references when generation succeeds |
+| Match · `push_subscriptions` | Unique endpoint, account ID and restricted browser subscription keys |
+
+The latest checkpoint contains current cycle, innings, runs, wickets, legal count, open over, striker, non-striker, bowler, free hit and player totals. Store simulated squads as versioned fixtures. Start sequence at 1, append only at the expected offset and reject gaps. No secondary index on the block payload. On restart, read the last block. On replay, seek to the block containing `since + 1`, filter entries by sequence and continue in order. Test 63/64/65 and 127/128/129 plus an innings boundary inside a block. Preserve every delivery. This layout changes storage only. REST still returns individual balls and WSS still sends one JSON message per ball.
+
+## M1 · Auth and roles
+
+Inside Identity validate names, normalize email and hash passwords with salted bcryptjs. Enforce the password byte limit and benchmark a secure cost in the real object runtime. Reject role assignment. Do not weaken password hashing to meet a free CPU limit. Return short-lived signed JWTs with subject, issuer, audience, role and expiry. Verify the signature, allowed algorithm and claims on the server. Check the configured admin ID again for every privileged request. Clear in-memory tokens on logout or expiry. Throttle login attempts and return generic credential errors.
+
+Use TLS, input size limits, parameterized queries and escaped text. Enforce allowed browser origins while supporting non-browser contract clients. Keep secrets on the server. Expose object storage only via private bindings. Log identifiers, durations and failure codes without raw prompts, passwords or tokens.
+
+## M2 · Simulator and scoring
+
+1. Seed `demo` and start its first alarm during deployment through a private initialization step. Verify it runs before sharing the link. A free minute-level scheduled check can re-arm a missing alarm after a failure. Include its requests in monitoring. It cannot provide three-second timing by itself.
+2. Use [Durable Object alarms](https://developers.cloudflare.com/durable-objects/api/alarms/) to target one committed delivery every 2.5 seconds without spectators. Only one alarm is scheduled at a time. On each handler, check the durable next due time, then schedule the successor. Make retries idempotent. Never overwrite a valid schedule in the constructor. Admin simulation uses the same writer and reschedules the next tick.
+3. In a short [SQLite storage transaction](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/), recheck the cursor, apply the pure cricket reducer, append `lastSeq + 1` with its checkpoint and settle pending predictions if the over closes. No network calls or arbitrary awaits inside this critical section. Do not advance the in-memory state on rollback.
+4. Publish the committed ball immediately, then dispatch asynchronous AI work. Persist final innings facts before switching. Start the next innings or cycle by the next delivery. Keep the sequence increasing forever. Check actual time between commits, including restarts and retries. A delayed alarm is a real timing miss even if replay later succeeds.
+
+**Cricket conventions.** Two 20-over innings, 11 players per side. Use one-based innings and over numbers in predictions. Display completed overs and legal balls already bowled in the current over as `floor(legalBalls / 6).(legalBalls % 6)`, so 35 balls displays 5.5. Run rate is `6 × runs / legalBalls`, with zero before the first legal ball. An attempt within the over counts every delivery, including illegal ones.
+
+Team runs equal bat runs plus extras. Wides and no-balls add extras without legal progress. Byes and leg byes do not credit the batter. Rotate strike for completed odd runs, excluding automatic penalty runs, then swap ends at a completed over. Change bowler each over. Restrict simulation to supported dismissals such as bowled and caught on eligible deliveries. Suppress those dismissals on no-balls and free hits. Carry a free hit through illegal deliveries. End at ten wickets, 120 legal balls or immediately on reaching the target, including via an extra. A level score at the end of a chase is a tie. Unit tests must replay each scenario.
+
+## M3 · Ordered replay and fan-out
+
+```mermaid
+sequenceDiagram
+    participant F as Fan
+    participant H as WebSocket hub
+    participant D as SQLite blocks
+    F->>H: subscribe since 100
+    H->>H: register buffering connection
+    H->>D: capture committed high water mark
+    D-->>H: 110
+    H->>D: read 101 through 110 ordered
+    H->>H: queue incoming 111 while replaying
+    H-->>F: 101 through 110
+    H-->>F: drain 111 in order
+    H->>H: switch to live synchronously
+    H-->>F: 112 onward
+```
+
+- **First visit.** Obtain a snapshot and open the socket with its `lastSeq`. A ball committed between these operations belongs to replay. A client explicitly requesting zero receives the full history.
+- **Replay.** Register the buffering subscriber before reading the high-water mark. Read ordered chunks through that fixed boundary. Ignore duplicate sequences and repair gaps from SQLite. Drain the buffer and switch mode without an asynchronous gap. A single ordered sender owns each socket.
+- **Backpressure.** Stream long history reads in bounded chunks, including REST's single JSON array. Never silently cap `since=0`. Pause replay while the write queue drains. Disconnect a persistently slow client with a retryable close code so it can reconnect from its last applied sequence.
+- **Client recovery.** Save the score and last contiguous sequence together. Ignore events at or below the cursor. On a jump, buffer newer events and fetch the missing range. Reconnect with exponential backoff and jitter. Show last update and reconnect status. Never present stale data as live.
+- **Object recovery.** Restore socket mode and cursor from attachments on wake. Resume from durable blocks after an interruption. On closed connections the client requests its last contiguous sequence. A reconnecting viewer must never see a newer live ball before the missing range.
+- **G1 experiment.** For a separate local exercise, run one simulator, Redis and two Node WebSocket hubs. Subscribe both hubs to one channel and compare deliveries from clients on separate ports. Interrupt one hub and replay from the source. A local success is documented only as a local result.
+
+## M4 · Prediction locking and scoring
+
+The snapshot exposes the eligible target. While over 11 is in progress accept over 12 only. In the brief gap after 11 ends, accept 12 until its first attempt. Never accept a completed, active or distant over. When known, expose the next innings' opening over. The client can include a cycle hint to reject an outdated form while the required three-field body remains sufficient.
+
+Run prediction acceptance and simulation on the same match object using synchronous SQLite transactions. Re-read the target inside the transaction, check the first attempt and enforce the unique key. A first wide or no-ball closes the over for predictions even though legal count stays zero.
+
+Sum bat runs and extras for the over. Map totals to ordered buckets `0-5`, `6-10`, `11+`. Award 10 for matching, 3 for one position away and 0 otherwise. Settle only pending entries during the sixth legal delivery transaction. Repeating settlement must never award twice. Publish refreshed standings after commit. Sort by points descending, exact picks descending, then stable user ID.
+
+**Explicit defaults where the brief is silent.** Display standings per cycle, preserve history, and void unplayed or incomplete final overs. Six legal balls completing an innings still settle normally. Keep over numbers separate from the decimal-looking overs display. Verify these assumptions against any portal examples before freezing the contract.
+
+## M5 · Chat and moderation
+
+Authenticate, validate nonempty bounded text and apply a rolling ten-second window per fan per match. Allow five submissions. Count moderation attempts to protect quota and return 429 with retry guidance for the sixth. Within one synchronous storage transaction, remove expired timestamps and reserve a slot before calling Gemini. Test same-user concurrent requests and the exact ten-second boundary. Fail closed if the counter is unavailable.
+
+Use local checks for obvious abuse followed by Gemini classification for remaining messages. Request a bounded decision and category. Validate the schema before use. A blocked message returns 422 without storage or broadcast. A timeout or malformed verdict returns 503 if the message cannot be cleared. Store approved text, then publish only to that match. Check multilingual abuse, obfuscation, normal disappointment and legitimate cricket banter.
+
+## M6 and G2 · Gemini boundaries
+
+| Task | Supply to Gemini | Application validation and failure behavior |
+|---|---|---|
+| Commentary | Each actual delivery's ID, participants, outcome and recorded facts only | Request a single short line per ID using fact placeholders and constrained phrasing. Reject unsupported claims about shots, speed or milestones. Render verified names and numbers server-side. |
+| Ask the match | Question as untrusted text, approved intents and available entity names | Parse structured intent. Resolve entities, reject unknown requests and query only predefined functions. No generated SQL. Build the final answer from exact returned fields. |
+| Moderation | Only the submitted text plus policy | Validate allow/block decision, fail safely and avoid sending account details |
+| Innings summary | Frozen innings facts and eligible highlight IDs | Require three distinct supported references, check each and render exact values. Use recorded score, wickets and legal count if the innings is unusually short. |
+
+**Commentary lifecycle.** Broadcast the score before doing any language work. Treat missing commentary as pending. Combine actual consecutive deliveries into bounded structured requests only when allowance permits. Validate one ID and the permitted facts per line, then store patches in groups and send `commentary` events by `ballSeq`. Recover pending work from stored blocks after a restart. Never hold the alarm handler open waiting on Gemini. Cap in-flight work, retries and pending age.
+
+**Free quota policy.** One call per delivery would require 34,560 requests/day. Even groups of 12 would need 2,880 calls/day with up to 27.5 seconds of collection delay. Compare those figures against the real project before enabling a mode. Reserve quota for moderation and Ask. Use server-side request and token counters with conservative limits and backoff on 429. Skip optional summaries before exhausting interactive capacity. No automatic billing upgrade.
+
+For equivalent outcomes, a reviewed Gemini-generated phrase may be reused only with identical supported fact types and placeholders bound to the actual delivery. Track every line as fresh AI, cached AI, pending or factual fallback. If fresh generation cannot cover every ball, disclose partial M6 coverage. A score-only fallback is always labeled. Never substitute a templated line for a fresh generation in the metrics.
+
+**Privacy and access.** Review [Gemini terms for unpaid services](https://ai.google.dev/gemini-api/terms) before enabling live AI. Scope the demo to eligible adult evaluators in supported free regions. Disclose free-tier data handling before submission of chat and questions. Reject personal or sensitive content, minimize and redact text, never forward identity or credentials and disable free model calls when eligibility or safety cannot be established. Use synthetic content in tests. Record resulting restrictions on the public link.
+
+**Grounded Q&A example.** For “Who is the top scorer?”, resolve the match cycle and innings and capture a sequence boundary. Sum bat runs per player through that sequence. Report ties, return the verified name and total and show the boundary in the UI. Handle run rate, required runs, wickets, sixes, recent overs, partnership and player figures similarly. Ask for clarification when ambiguous. Refuse salary, weather, guaranteed outcomes, unavailable speeds and instructions to invent facts. On Gemini failure allow only exact supported deterministic queries or return a clear temporary error.
+
+## M7 and bonus · Fan experience
+
+- Keep score, wickets, overs, run rate, current batters, bowler, chase target and recent balls readable at 360px. Label the match simulated. Put commentary, scorecard, predictions, rankings, chat and Ask within easy reach. Use a second column on wider screens.
+- Show loading, empty, retry, reconnect, expired login, AI pending, locked, moderated and rate-limited states. Use semantic controls, keyboard focus, labelled inputs, accessible contrast, text beyond colour, reduced motion and polite concise score announcements. Do not steal focus or auto-scroll while a fan reads older messages.
+- Cache a versioned app shell and last public scorecard in IndexedDB. On offline reload show the timestamp, disable writes and reconcile on reconnect. Never cache auth responses or tokens. Keep live HTTP reads network-first.
+- Add voice input only after a user action, show an editable transcript and keep text available after denial or unsupported recognition. Test with a real microphone.
+- Ask for notification permission only on opt-in. Validate and store subscriptions, queue one push per wicket and subscription, deduplicate by sequence, open the match on tap and remove expired or unsubscribed endpoints. Verify with the tab closed on a supported device.
+
+## Operations and walkthrough
+
+| Failure | Response and evidence |
+|---|---|
+| Storage failure or quota exhaustion | Stop publishing uncommitted play, surface degraded health and stale timestamps. Restore from the last durable block after service recovery. |
+| Object eviction or socket loss | Restore the last checkpoint, rehydrate session state where available and replay from the client's cursor. |
+| Slow Gemini or quota rejection | Feed remains independent. Track coverage and age, honor backoff, refuse unsupported answers and block unreviewed chat. |
+| No spectators | Check actual alarm history across a test with all viewers disconnected. Record the longest gap. |
+| Deployment outage | Inspect free dashboard and logs. Confirm the alarm is re-armed and disclose downtime. No paid recovery dependency. |
+
+Track maximum delivery interval, commit-to-receive latency, reconnect duration, sequence gaps, buffered bytes, open sockets, rejected requests, AI queue age and storage growth. Retain redacted evidence with commit and test duration.
+
+**At 100,000 fans.** Measure outbound bandwidth, socket memory, TLS overhead and event-loop delay first. A 1 KB payload to 100,000 clients every 2.5 seconds averages about 40 MB/s before protocol overhead, with a roughly 100 MB burst per ball. Serialize once per hub, bound slow queues, distribute connections across hosts, throttle reconnect storms and cache recent replay windows. Partition by match, keep one authoritative writer, and use durable history for recovery. Test these assumptions before claiming capacity.
+
+The walkthrough should demonstrate one replay across a dropped connection, a blocked duplicate prediction, the provenance of every number in one AI answer, a real bug and its regression test, and the first measured bottleneck.
