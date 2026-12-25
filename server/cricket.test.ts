@@ -1,0 +1,69 @@
+import { it, expect } from "vitest";
+import { advance, draw, points } from "./cricket";
+import { initial, eligible, buckets } from "../shared/cricket";
+const play = (m = initial(), r = 0.2) =>
+  advance(m, draw(m.freeHit, r), 1000).match;
+it("counts legal balls and changes ends at six", () => {
+  let m = initial();
+  for (let i = 0; i < 35; i++) m = play(m);
+  expect(m.score.overs).toBe("5.5");
+  const wide = play(m, 0.01);
+  expect(wide.score.overs).toBe("5.5");
+  expect(wide.striker).toBe(1);
+  const end = play(wide, 0.6);
+  expect(end.score).toEqual({
+    runs: 2,
+    wickets: 0,
+    legalBalls: 36,
+    overs: "6.0",
+    runRate: 0.33,
+  });
+  expect(end.striker).toBe(1);
+  expect(end.lastOverRuns).toBe(2);
+});
+it("closes prediction on first wide and credits free hits correctly", () => {
+  const m = play(initial(), 0.03);
+  expect(m.freeHit).toBe(true);
+  expect(m.score.runRate).toBe(0);
+  expect(eligible(m)?.over).toBe(2);
+  const wide = play(m, 0.01);
+  expect(wide.freeHit).toBe(true);
+  expect(play(wide, 0.09).score.wickets).toBe(0);
+  expect(play(wide, 0.09).freeHit).toBe(false);
+});
+it.each([
+  [0.4, 1],
+  [0.72, 2],
+  [0.78, 3],
+  [0.84, 4],
+  [0.96, 6],
+])("bat outcome %f", (r, n) => {
+  const m = play(initial(), r);
+  expect(m.batters[0].runs).toBe(n);
+  expect(m.striker).toBe(n % 2);
+  expect(m.score.runRate).toBe(6 * n);
+});
+it("excludes byes from bowler and batter figures", () => {
+  const m = play(play(initial(), 0.05), 0.06);
+  expect(m.extras).toBe(2);
+  expect(m.bowlers[0].runs).toBe(0);
+  expect(m.batters[0].runs).toBe(0);
+});
+it("ends on ten wickets, wins via wide, loops without resetting seq", () => {
+  let m = initial();
+  for (let i = 0; i < 10; i++) m = play(m, 0.08);
+  expect(m.ended).toBe(true);
+  m = play(m, 0.01);
+  expect(m.result).toBe("Australia win");
+  expect(play(m)).toMatchObject({ lastSeq: 12, cycle: 2, innings: 1 });
+});
+it("ties after two innings of 120 dots", () => {
+  let m = initial();
+  for (let i = 0; i < 240; i++) m = play(m);
+  expect(m.result).toBe("Match tied");
+});
+it.each([0, 5, 6, 10, 11, 55])("scores every bucket for %i runs", (runs) => {
+  expect(buckets.map((b) => points(b, runs))).toEqual(
+    runs <= 5 ? [10, 3, 0] : runs <= 10 ? [3, 10, 3] : [0, 3, 10],
+  );
+});

@@ -1,0 +1,94 @@
+import {
+  initial,
+  type Match,
+  type Ball,
+  eligible,
+  type Snapshot,
+} from "../shared/cricket";
+const block = (seq: number) => Math.floor((seq - 1) / 64);
+export class History {
+  match: Match;
+  recent: Ball[];
+  constructor(readonly sql: SqlStorage) {
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS blocks(id INTEGER PRIMARY KEY, data TEXT NOT NULL, checkpoint TEXT NOT NULL)",
+    );
+    const row = sql
+      .exec("SELECT checkpoint FROM blocks ORDER BY id DESC LIMIT 1")
+      .toArray()[0];
+    this.match = row ? JSON.parse(String(row.checkpoint)) : initial();
+    this.recent = [
+      ...this.range(
+        Math.max(this.match.startSeq - 1, this.match.lastSeq - 18),
+        this.match.lastSeq,
+      ),
+    ];
+  }
+  getBlock(id: number): Ball[] {
+    const row = this.sql
+      .exec("SELECT data FROM blocks WHERE id=?", id)
+      .toArray()[0];
+    return row ? JSON.parse(String(row.data)) : [];
+  }
+  *range(since: number, end: number): Generator<Ball> {
+    for (let i = block(since + 1); i <= block(end); i++) {
+      for (const b of this.getBlock(i))
+        if (b.seq > since && b.seq <= end) yield b;
+    }
+  }
+  append(m: Match, b: Ball) {
+    const id = block(b.seq),
+      arr = this.getBlock(id);
+    if (b.seq !== this.match.lastSeq + 1 || arr.length !== (b.seq - 1) % 64)
+      throw Error("Unexpected sequence");
+    arr.push(b);
+    this.sql.exec(
+      "INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,checkpoint=excluded.checkpoint",
+      id,
+      JSON.stringify(arr),
+      JSON.stringify(m),
+    );
+  }
+  committed(m: Match, b: Ball) {
+    this.match = m;
+    this.recent = [...(b.seq === m.startSeq ? [] : this.recent), b].slice(-18);
+  }
+  snapshot(): Snapshot {
+    return {
+      ...this.match,
+      recent: this.recent,
+      predictionTarget: eligible(this.match),
+    };
+  }
+}
+export function jsonHistory(items: IterableIterator<Ball>) {
+  const encoder = new TextEncoder();
+  let first = true;
+  return new Response(
+    new ReadableStream({
+      start(c) {
+        c.enqueue(encoder.encode('{"balls":['));
+      },
+      pull(c) {
+        let chunk = "";
+        for (let i = 0; i < 64; i++) {
+          const next = items.next();
+          if (next.done) {
+            c.enqueue(encoder.encode(chunk + "]}"));
+            c.close();
+            return;
+          }
+          chunk += (first ? "" : ",") + JSON.stringify(next.value);
+          first = false;
+        }
+        c.enqueue(encoder.encode(chunk));
+      },
+    }),
+    {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
