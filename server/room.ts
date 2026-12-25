@@ -3,12 +3,70 @@ import { History, jsonHistory } from "./store";
 import { advance, draw } from "./cricket";
 import type { Env } from "./index";
 const period = 2500;
-export function error(status: number, message: string) {
-  return Response.json({ error: { message } }, { status });
-}
+import { Fans } from "./fans";
+import { Gemini, answer, sensitive } from "./ai";
+import { authenticate, error } from "./auth";
+import { z } from "zod";
+import { pushWicket, subscribe } from "./push";
+import type { Ball, Match } from "../shared/cricket";
+import type { Line } from "../shared/api";
 
 export class MatchRoom extends DurableObject<Env> {
   history = new History(this.ctx.storage.sql);
+  fans = new Fans(this.ctx.storage.sql);
+  ai = new Gemini(this.env, this.ctx.storage.sql);
+  pending: Ball[] = [];
+  summary?: string[] = this.loadSummary();
+  loadSummary() {
+    const row = this.fans.sql
+      .exec(
+        "SELECT body FROM summaries ORDER BY cycle DESC, innings DESC LIMIT 1",
+      )
+      .toArray()[0];
+    return row ? JSON.parse(String(row.body)) : undefined;
+  }
+  snapshot() {
+    return {
+      ...this.history.snapshot(),
+      summary: this.summary,
+      local: this.env.LOCAL_ONLY === "true",
+      ai: this.ai.enabled,
+    };
+  }
+  async enrich(balls: Ball[]) {
+    const lines = await this.ai.lines(balls);
+    for (const line of lines) {
+      const id = Math.floor((line.ballSeq - 1) / 64);
+      const row = this.fans.sql
+        .exec("SELECT lines FROM notes WHERE block=?", id)
+        .toArray()[0];
+      const stored: Line[] = row ? JSON.parse(String(row.lines)) : [];
+      stored.push(line);
+      this.fans.sql.exec(
+        "INSERT OR REPLACE INTO notes VALUES(?,?)",
+        id,
+        JSON.stringify(stored),
+      );
+      const b = this.history.recent.find((b) => b.seq === line.ballSeq);
+      if (b) {
+        b.commentary = line.commentary;
+        b.source = line.source;
+      }
+      this.broadcast({ type: "commentary", ...line });
+    }
+  }
+  async summarize(m: Match) {
+    const summary = await this.ai.highlights(m);
+    if (!summary) return;
+    this.fans.sql.exec(
+      "INSERT OR REPLACE INTO summaries VALUES(?,?,?)",
+      m.cycle,
+      m.innings,
+      JSON.stringify(summary),
+    );
+    this.summary = summary;
+    this.broadcast({ type: "innings_summary", summary });
+  }
   async ensure() {
     const storage = this.ctx.storage;
     if ((await storage.getAlarm()) === null)
@@ -34,10 +92,25 @@ export class MatchRoom extends DurableObject<Env> {
     );
     this.ctx.storage.transactionSync(() => {
       this.history.append(match, ball);
+      if (complete) this.fans.settle(ball, match.lastOverRuns);
     });
     this.history.committed(match, ball);
     this.broadcast(ball);
-    this.broadcast({ type: "state", snapshot: this.history.snapshot() });
+    this.broadcast({ type: "state", snapshot: this.snapshot() });
+    if (complete || m.cycle !== match.cycle)
+      this.broadcast({
+        type: "leaderboard",
+        leaderboard: this.fans.ranks(match.cycle),
+      });
+    if (this.ai.enabled) {
+      this.pending.push(ball);
+      if (this.pending.length >= 8 || match.ended)
+        this.ctx.waitUntil(this.enrich(this.pending.splice(0)));
+      if (match.ended) this.ctx.waitUntil(this.summarize(match));
+    }
+    if (ball.wicket)
+      this.ctx.waitUntil(pushWicket(this.env, this.fans.sql, ball));
+    return ball;
   }
   broadcast(event: unknown) {
     const data = JSON.stringify(event);
@@ -67,9 +140,7 @@ export class MatchRoom extends DurableObject<Env> {
           await new Promise((resolve) => setTimeout(resolve, 25));
       }
       ws.serializeAttachment({ replaying: false });
-      ws.send(
-        JSON.stringify({ type: "state", snapshot: this.history.snapshot() }),
-      );
+      ws.send(JSON.stringify({ type: "state", snapshot: this.snapshot() }));
     } catch {
       ws.close(1011, "Reconnect for replay");
     }
@@ -95,8 +166,77 @@ export class MatchRoom extends DurableObject<Env> {
     const m = this.history.match;
     if (path === "/api/health") return Response.json({ status: "ok" });
     if (path === "/api/matches") return Response.json({ matches: [m] });
-    if (path === "/api/matches/demo")
-      return Response.json(this.history.snapshot());
+    if (path === "/api/matches/demo") return Response.json(this.snapshot());
+    const route = path.replace(/^\/api\/matches\/demo\//, "");
+    if (route === "leaderboard")
+      return Response.json({ leaderboard: this.fans.ranks(m.cycle) });
+    if (route === "chat" && req.method === "GET")
+      return Response.json({ messages: this.fans.messages() });
+    if (route === "push" && req.method === "GET")
+      return Response.json({
+        key: this.env.LOCAL_ONLY === "true" ? null : this.env.VAPID_PUBLIC_KEY,
+      });
+    if (
+      [
+        "predictions",
+        "predictions/me",
+        "chat",
+        "simulate",
+        "ask",
+        "push",
+      ].includes(route)
+    ) {
+      const user = await authenticate(req, this.env);
+      if (route !== "ask" && !user) return error(401, "Sign in to continue.");
+      if (route === "predictions/me" && user)
+        return Response.json({
+          predictions: this.fans.own(user.id, this.history.match.cycle),
+        });
+      if (req.method !== "POST") return error(405, "POST required");
+      if (route === "simulate") {
+        if (user?.role !== "admin") return error(403, "Admin only");
+        const ball = this.tick();
+        await this.ctx.storage.setAlarm(this.history.match.lastAt + period);
+        return Response.json(ball);
+      }
+      const body = await req.json().catch(() => null);
+      if (route === "ask") {
+        const input = z
+          .object({ question: z.string().trim().min(1).max(200) })
+          .safeParse(body);
+        if (!input.success) return error(400, "Ask a short question.");
+        const ip = req.headers.get("CF-Connecting-IP") ?? "local";
+        if (!this.fans.reserve("ask:" + ip, Date.now()))
+          return error(429, "Try again in a few seconds.");
+        const intent = await this.ai.intent(input.data.question);
+        const current = this.history.match;
+        return Response.json({
+          answer: answer(intent, current, this.history.recent.at(-1)),
+          asOf: current.lastSeq,
+        });
+      }
+      if (!user) return error(401, "Sign in first");
+      if (route === "predictions")
+        return this.fans.predict(user, body, this.history.match);
+      if (route === "push")
+        return subscribe(this.env, this.fans.sql, user.id, body);
+      const parsed = z
+        .object({ text: z.string().trim().min(1).max(240) })
+        .safeParse(body);
+      if (!parsed.success) return error(400, "Write 1–240 characters.");
+      if (!this.fans.reserve(user.id, Date.now()))
+        return error(429, "Five messages per 10 seconds. Please wait.");
+      const { text } = parsed.data;
+      if (sensitive(text))
+        return error(422, "Keep private information and links out of chat.");
+      const ok = await this.ai.moderate(text);
+      if (ok === null)
+        return error(503, "Moderation unavailable. Try again later.");
+      if (!ok) return error(422, "Keep the chat respectful.");
+      const message = this.fans.save(user.name, text);
+      this.broadcast({ type: "chat", message });
+      return Response.json({ message }, { status: 201 });
+    }
     if (path === "/ws" || path === "/api/matches/demo/balls") {
       const raw = url.searchParams.get("since") ?? "0",
         since = Number(raw);

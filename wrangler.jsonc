@@ -6,6 +6,6 @@
   "workers_dev":true,
   "triggers":{"crons":["* * * * *"]},
   "assets":{"directory":"./dist","run_worker_first":["/api/*","/ws"]},
-  "durable_objects":{"bindings":[{"name":"ROOM","class_name":"MatchRoom"}]},
-  "migrations":[{"tag":"v1","new_sqlite_classes":["MatchRoom"]}]
+  "durable_objects":{"bindings":[{"name":"ROOM","class_name":"MatchRoom"},{"name":"AUTH","class_name":"Identity"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["MatchRoom"]},{"tag":"v2","new_sqlite_classes":["Identity"]}]
 }

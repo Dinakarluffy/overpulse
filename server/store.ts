@@ -11,6 +11,9 @@ export class History {
   recent: Ball[];
   constructor(readonly sql: SqlStorage) {
     sql.exec(
+      "CREATE TABLE IF NOT EXISTS notes(block INTEGER PRIMARY KEY,lines TEXT)",
+    );
+    sql.exec(
       "CREATE TABLE IF NOT EXISTS blocks(id INTEGER PRIMARY KEY, data TEXT NOT NULL, checkpoint TEXT NOT NULL)",
     );
     const row = sql
@@ -32,8 +35,20 @@ export class History {
   }
   *range(since: number, end: number): Generator<Ball> {
     for (let i = block(since + 1); i <= block(end); i++) {
-      for (const b of this.getBlock(i))
+      const note = this.sql
+        .exec("SELECT lines FROM notes WHERE block=?", i)
+        .toArray()[0];
+      const lines: import("../shared/api").Line[] = note
+        ? JSON.parse(String(note.lines))
+        : [];
+      for (const b of this.getBlock(i)) {
+        const line = lines.find((l) => l.ballSeq === b.seq);
+        if (line) {
+          b.commentary = line.commentary;
+          b.source = line.source;
+        }
         if (b.seq > since && b.seq <= end) yield b;
+      }
     }
   }
   append(m: Match, b: Ball) {
