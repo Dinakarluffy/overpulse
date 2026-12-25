@@ -2,7 +2,6 @@ import { DurableObject } from "cloudflare:workers";
 import { History, jsonHistory } from "./store";
 import { advance, draw } from "./cricket";
 import type { Env } from "./index";
-const period = 2500;
 import { Fans } from "./fans";
 import { Gemini, answer, sensitive } from "./ai";
 import { authenticate, error } from "./auth";
@@ -10,6 +9,7 @@ import { z } from "zod";
 import { pushWicket, subscribe } from "./push";
 import type { Ball, Match } from "../shared/cricket";
 import type { Line } from "../shared/api";
+const period = 2500;
 
 export class MatchRoom extends DurableObject<Env> {
   history = new History(this.ctx.storage.sql);
@@ -35,18 +35,29 @@ export class MatchRoom extends DurableObject<Env> {
   }
   async enrich(balls: Ball[]) {
     const lines = await this.ai.lines(balls);
+    // One patch per block keeps commentary inside the daily SQLite write budget.
+    const byBlock = new Map<number, Line[]>();
     for (const line of lines) {
       const id = Math.floor((line.ballSeq - 1) / 64);
+      const group = byBlock.get(id) ?? [];
+      group.push(line);
+      byBlock.set(id, group);
+    }
+    for (const [id, group] of byBlock) {
       const row = this.fans.sql
         .exec("SELECT lines FROM notes WHERE block=?", id)
         .toArray()[0];
       const stored: Line[] = row ? JSON.parse(String(row.lines)) : [];
-      stored.push(line);
-      this.fans.sql.exec(
-        "INSERT OR REPLACE INTO notes VALUES(?,?)",
-        id,
-        JSON.stringify(stored),
+      const merged = new Map(
+        [...stored, ...group].map((line) => [line.ballSeq, line]),
       );
+      this.fans.sql.exec(
+        "INSERT INTO notes VALUES(?,?) ON CONFLICT(block) DO UPDATE SET lines=excluded.lines",
+        id,
+        JSON.stringify([...merged.values()]),
+      );
+    }
+    for (const line of lines) {
       const b = this.history.recent.find((b) => b.seq === line.ballSeq);
       if (b) {
         b.commentary = line.commentary;
@@ -164,7 +175,11 @@ export class MatchRoom extends DurableObject<Env> {
     await this.ensure();
     if (path === "/init") return new Response("ok");
     const m = this.history.match;
-    if (path === "/api/health") return Response.json({ status: "ok" });
+    if (path === "/api/health") {
+      if (m.lastAt && Date.now() - m.lastAt > 10000)
+        return error(503, "Waiting for play to resume");
+      return Response.json({ status: "ok" });
+    }
     if (path === "/api/matches") return Response.json({ matches: [m] });
     if (path === "/api/matches/demo") return Response.json(this.snapshot());
     const route = path.replace(/^\/api\/matches\/demo\//, "");

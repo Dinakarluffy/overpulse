@@ -18,6 +18,16 @@ try {
     errors.push(e.message);
   });
   page.setDefaultTimeout(10000);
+  // No microphone or browser speech service is contacted during the test.
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() {
+        this.onresult({ results: [[{ transcript: "What is the score?" }]] });
+        this.onend();
+      }
+      stop() {}
+    };
+  });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto(base);
   await page
@@ -38,6 +48,17 @@ try {
   }
   await button("Top scorer").click();
   await page.locator(".answer").filter({ hasText: "Ball #" }).waitFor();
+  await button("Voice question").click();
+  assert.equal(
+    await page.getByLabel("Match question").inputValue(),
+    "What is the score?",
+  );
+  await button("Ask").click();
+  await page.locator(".answer").filter({ hasText: "overs" }).waitFor();
+  await button("Wicket alerts").click();
+  await page.getByText(/Background notifications are disabled/).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await button("Scorecard").click();
   assert.equal(
     await page.locator("table").first().locator("tbody tr").count(),
@@ -51,10 +72,20 @@ try {
   await page.getByLabel("Password").fill(crypto.randomUUID());
   await button("Create account").click();
   await button("Demo fan").waitFor();
+  await button("6–10").click();
+  await button("Lock prediction").click();
+  await button("Prediction locked").waitFor();
   await button("Fan chat").click();
-  await page.getByLabel("Chat message").fill("Great over!");
+  const observer = await ctx.newPage();
+  await observer.goto(base);
+  await observer.locator(".live:not(.waiting)").waitFor();
+  await observer.getByRole("button", { name: "Fan chat" }).click();
+  const cheer = "Great over! " + crypto.randomUUID().slice(0, 5);
+  await page.getByLabel("Chat message").fill(cheer);
   await button("Send message").click();
-  await page.getByText("Great over!", { exact: true }).last().waitFor();
+  await page.getByText(cheer, { exact: true }).waitFor();
+  await observer.getByText(cheer, { exact: true }).waitFor({ timeout: 5000 });
+  await observer.close();
   await button("Leaderboard").click();
   await page.getByRole("heading", { name: "Leaderboard" }).waitFor();
   await button("Match centre").click();
@@ -67,7 +98,7 @@ try {
   await page.locator(".live:not(.waiting)").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop and mobile layout, Q&A, scorecard, signup, chat, rankings, offline reload, reconnect",
+    "PASS desktop and mobile layout, Q&A, simulated speech input, local push notice, Escape, scorecard, signup, prediction, two-tab chat, rankings, offline reload, reconnect",
   );
 } finally {
   await browser.close();

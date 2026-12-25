@@ -1,12 +1,25 @@
 # Krikbuzz Live architecture
 
-**Proposed design · Full Stack Developer, Build · 25 December 2026**
+**Local implementation · Full Stack Developer, Build · 25 December 2026**
 
-This document describes the intended system. The [implementation plan](implementation.md) maps it to Accio's scoring checklist, test locations, external accounts and submission rules. Replace planned choices with actual deployment details and measured results before submission.
+The [implementation plan](implementation.md) maps the design to Accio's scoring checklist. The following local evidence takes precedence over design targets below. There is no published endpoint. See [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md).
 
 ## Evaluator notes
 
-**₹0 submission design · No live results yet.** This project targets the complete mandatory API on one public URL using unbilled free services. The table identifies how to verify each requirement and the limitations of this design. A failure remains a failure under the rubric. No scoring exception is assumed.
+**₹0 local preview.** The current build runs through Wrangler on loopback. No cloud account or billing was used. No public availability, Gemini quota or external latency claim follows from these tests.
+
+| Requirement | Local result | Outstanding evidence |
+|---|---|---|
+| M1 | Signup, login, fan denial and configured admin access passed. Revoking the admin ID took effect even with the old token. | Deployed authentication CPU usage |
+| M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** In a separate development history of 907 balls, 10 gaps exceeded 3 seconds. Public uptime and 50-client behavior remain untested. |
+| M4 | A 20-request race accepted one pick. Separate settlement and late-lock tests used actual deliveries. | Production concurrency |
+| M5 | Rate limiting, 422 for a locally recognized insult and live chat across tabs passed. | Local preview uses a limited text filter. Real Gemini moderation is unverified. |
+| M6 | Stored statistics and refusal checks passed. Gemini is disabled locally. Factual commentary only in this preview. | All live AI coverage remains unverified. Gemini chooses constrained phrases and may reuse validated wording. |
+| M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
+| G1 and G2 | Single match owner. No two-instance Redis service. Three-highlight selection tested using mocked model responses. | No live Redis or Gemini summary claim |
+| Bonus | Offline reload passed. Simulated speech transcription filled an editable question. Push has a local disabled state. | Real microphone, installability on devices and background push delivery |
+
+### Live verification targets
 
 | Area | Planned public behavior and limits | Evidence to publish before submission |
 |---|---|---|
@@ -19,7 +32,7 @@ This document describes the intended system. The [implementation plan](implement
 | G2 | Attempt a summary with three verified highlights if Gemini quota permits | Distinguish AI summaries from recorded score facts. Report coverage per completed innings. |
 | Bonuses | Offline public scorecard, opt-in wicket push and voice input on supported devices | Mark each independently with device, permission state and observed result. |
 
-**Release instruction.** Replace planning language with measurements for the deployed commit and date. Use “passed on live link”, “partial”, “failed”, “local only” or “untested” per feature. Include the actual limit, affected time window, visible behavior and reproduction steps. If the cause is unknown, say so. Link this section from the README. No exception is justified solely by using a free plan.
+**Public release checklist.** Replace planned behaviors with observations on the public commit and date. Report real limits and failure windows, including any unknown causes. No exception is assumed.
 
 ## Boundaries and deployment
 
@@ -40,7 +53,7 @@ flowchart TD
     Fan <--> Cache[("IndexedDB and cached shell")]
 ```
 
-The Worker verifies bearer credentials before forwarding trusted identity to the match. Strip client-supplied identity headers. The match object owns sequence allocation, prediction eligibility and the score. Never wait on a model call inside a delivery transaction. Use the [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) and store small session attachments. Anonymous viewers do not invoke the identity object.
+The match object verifies signed bearer credentials before protected actions and ignores client-supplied roles. It owns sequence allocation, prediction eligibility and the score. It never waits on a model call inside a delivery transaction. The [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) stores small session attachments. Anonymous viewers do not invoke the identity object.
 
 ## Free tier capacity
 

@@ -2,6 +2,8 @@
 
 Proceed to the next stage only after the current local checks pass. Track external verification separately. A local check does not prove public performance.
 
+**Current status** — Five local stages implemented. The owner requested local-only operation. Publication, external Gemini checks, real-device tests and the personal submission remain outside the local run. See [measured results](docs/TESTING.md).
+
 1. **Foundation**. Fresh repository, Worker, SQLite-backed object, React assets, health, snapshot and raw WebSocket connection. Check types, build and smoke-test one local origin.
 2. **Cricket and replay**. Pure scoring, automatic alarms, storage and ordered fan-out. Verify rules, no-viewer progress, restart, boundaries and reconnect, then exercise 50 live clients locally.
 3. **Fan actions**. Identity, server roles, locked predictions, scoring, leaderboard, moderated chat, Gemini commentary, Q&A and summaries. Test contract, races and AI failures with controlled inputs.

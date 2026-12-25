@@ -104,13 +104,11 @@ export function answer(key: Intent, m: Match, b?: Ball) {
       );
     }
     case "fours":
-    case "sixes":
-      return (
-        m.batters.reduce((v, p) => v + p[key], 0) +
-        " " +
-        key +
-        " in this innings."
-      );
+    case "sixes": {
+      const count = m.batters.reduce((v, p) => v + p[key], 0);
+      const label = count === 1 ? (key === "sixes" ? "six" : "four") : key;
+      return count + " " + label + " in this innings.";
+    }
     case "wickets":
       return s.wickets + " wickets down.";
     case "dots":
@@ -249,13 +247,15 @@ export class Gemini {
     );
   }
   private window: number[] = [];
+  private cooldownUntil = 0;
+  private approved = new Map<string, string>();
   private async generate<T>(
     task: string,
     data: unknown,
     schema: z.ZodType<T>,
     optional = false,
   ): Promise<T | null> {
-    if (!this.enabled) return null;
+    if (!this.enabled || Date.now() < this.cooldownUntil) return null;
     const day = new Date().toISOString().slice(0, 10),
       max = Number(this.env.GEMINI_DAILY_LIMIT);
     const since = Date.now() - 60000;
@@ -264,6 +264,12 @@ export class Gemini {
       !Number.isSafeInteger(max) ||
       max < 1 ||
       this.window.length >= Number(this.env.GEMINI_RPM || 5)
+    )
+      return null;
+    if (
+      optional &&
+      (Math.floor(max * 0.6) < 1 ||
+        this.window.length >= Math.max(1, Number(this.env.GEMINI_RPM || 5) - 2))
     )
       return null;
     const used = this.sql
@@ -306,6 +312,7 @@ export class Gemini {
           signal: AbortSignal.timeout(6000),
         },
       );
+      if (res.status === 429) this.cooldownUntil = Date.now() + 60000;
       if (!res.ok) return null;
       const json = await res.json<{
         candidates: { content: { parts: { text: string }[] } }[];
@@ -361,10 +368,18 @@ export class Gemini {
     const lines: Line[] = [];
     for (const b of balls) {
       const items = result?.filter((i) => i.seq === b.seq);
-      if (items?.length !== 1) continue;
-      const commentary = validateLine(b, items[0].phrase);
-      if (commentary)
-        lines.push({ ballSeq: b.seq, commentary, source: "fresh" });
+      const signature = [b.batRuns, b.wicket, b.extraType, b.extras].join("/");
+      const fresh = items?.length === 1 ? items[0].phrase : undefined;
+      const line = fresh && validateLine(b, fresh);
+      if (fresh && line) {
+        this.approved.set(signature, fresh);
+        lines.push({ ballSeq: b.seq, commentary: line, source: "fresh" });
+      } else {
+        const cached = this.approved.get(signature);
+        const text = cached && validateLine(b, cached);
+        if (text)
+          lines.push({ ballSeq: b.seq, commentary: text, source: "cached" });
+      }
     }
     return lines;
   }

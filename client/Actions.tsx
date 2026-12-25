@@ -156,6 +156,8 @@ export function Predict({
   useEffect(() => {
     select(undefined);
     fail("");
+  }, [id]);
+  useEffect(() => {
     let active = true;
     if (session)
       api<{ predictions: Pick[] }>(

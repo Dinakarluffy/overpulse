@@ -1,8 +1,8 @@
 # Krikbuzz Live implementation plan
 
-**Full Stack Developer · Build | 25 December 2026 | Design only**
+**Full Stack Developer · Build | 25 December 2026 | Local implementation**
 
-Build a mobile cricket match centre for a simulated T20 that runs continuously. Aim for the cash leaderboard by making every mandatory feature demonstrable on the public URL. Record actual results against the rubric. No scores, tests or deployments have been verified yet.
+The original plan below is organized into [five local gates](STEPS.md). See [local test evidence](docs/TESTING.md) for observed behavior. Public checkboxes remain open until a public deployment is requested and verified. The app uses React hooks, native fetch and custom responsive CSS. The emulator and test credentials stay local.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for data flow, invariants, HTTP and WebSocket contracts, failure handling and scaling. The Round 2 brief supplied in the candidate portal governs the technical requirements.
 
@@ -31,8 +31,8 @@ No Vercel, Render, Neon, managed Redis, custom domain, cricket API or external d
 
 | Layer | Free implementation | Purpose |
 |---|---|---|
-| UI | React, TypeScript, Vite, Tailwind CSS, Lucide | Mobile-first scoreboard and accessible controls |
-| State | TanStack Query for HTTP, one reducer for live events | Prevent stale snapshots from overwriting newer deliveries |
+| UI | React, TypeScript, Vite, custom CSS, Lucide | Mobile-first scoreboard and accessible controls |
+| State | Native fetch and the useLive hook | Replay events through a contiguous cursor and refresh the card on state updates |
 | Hosting | [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/), Workers Free, Wrangler | Deploy the compiled UI, `/api/*` and `/ws` at one origin. Give the API and WS paths routing priority. |
 | Backend | TypeScript Worker, Hono, Zod, native WebSockets | Keep the HTTP contract, JSON event format and validation. Node.js is used for local tooling and load tests. |
 | Realtime and persistence | [SQLite-backed Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/), built-in SQL, WebSocket Hibernation API and alarms | One match owner coordinates generation, atomic SQLite changes, replay and broadcast without a rented process. |
@@ -40,7 +40,7 @@ No Vercel, Render, Neon, managed Redis, custom domain, cricket API or external d
 | AI | Gemini free tier via server-side HTTPS, [structured outputs](https://ai.google.dev/gemini-api/docs/structured-output), Zod | Guard model use. Keep all statistics and eligibility decisions in code. |
 | Optional G1 | Local Redis plus two Node `ws` processes, only after core tests | Demonstrate Pub/Sub with local fixtures. Public deployment uses one match owner. Never claim live two-instance Redis based on local results. |
 | Bonus | Service worker, IndexedDB, browser speech recognition and Web Push with VAPID | Test availability and permissions separately |
-| Tooling | npm workspaces, Wrangler, Vitest Workers pool, React Testing Library, Playwright and Node `ws` | Use the real Worker APIs in integration tests. Run locally first. Use public repo CI only within free allowances. |
+| Tooling | npm, Wrangler, Vitest, Miniflare, Playwright and Node `ws` | Use local Worker APIs in integration tests. See the test report for runnable commands. |
 
 ### Go/no-go checks before building the full UI
 

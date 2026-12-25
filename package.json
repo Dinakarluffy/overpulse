@@ -9,6 +9,9 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "contract": "node tests/contract.mjs",
+    "browser": "node tests/browser.mjs",
+    "settlement": "node tests/settlement.mjs",
+    "admin-test": "wrangler deploy --dry-run --outdir .local/bundle && node tests/admin.mjs",
     "load": "node tests/load.mjs",
     "deploy": "npm run check && npm test && npm run build && wrangler deploy"
   },
