@@ -254,6 +254,8 @@ export class Gemini {
     data: unknown,
     schema: z.ZodType<T>,
     optional = false,
+    responseSchema?: Record<string, unknown>,
+    retryTransient = optional,
   ): Promise<T | null> {
     if (!this.enabled || Date.now() < this.cooldownUntil) return null;
     const day = new Date().toISOString().slice(0, 10),
@@ -305,6 +307,7 @@ export class Gemini {
             contents: [{ parts: [{ text: JSON.stringify(data) }] }],
             generationConfig: {
               responseMimeType: "application/json",
+              responseSchema,
               temperature: 0,
               maxOutputTokens: 1000,
             },
@@ -313,6 +316,15 @@ export class Gemini {
         },
       );
       if (res.status === 429) this.cooldownUntil = Date.now() + 60000;
+      if (res.status >= 500 && retryTransient)
+        return this.generate(
+          task,
+          data,
+          schema,
+          optional,
+          responseSchema,
+          false,
+        );
       if (!res.ok) return null;
       const json = await res.json<{
         candidates: { content: { parts: { text: string }[] } }[];
@@ -320,7 +332,21 @@ export class Gemini {
       return schema.parse(
         JSON.parse(json.candidates[0].content.parts.at(-1)!.text),
       );
-    } catch {
+    } catch (error) {
+      // Each retry re-enters the quota checks. Never retry malformed AI output.
+      if (
+        retryTransient &&
+        error instanceof Error &&
+        ["TimeoutError", "AbortError"].includes(error.name)
+      )
+        return this.generate(
+          task,
+          data,
+          schema,
+          optional,
+          responseSchema,
+          false,
+        );
       return null;
     }
   }
@@ -352,24 +378,28 @@ export class Gemini {
     return ai?.intent ?? localIntent(question);
   }
   async lines(balls: Ball[]): Promise<Line[]> {
+    if (!balls.length) return [];
+    // Require a separate field for each delivery, even for consecutive dot balls.
+    const fields = Object.fromEntries(
+      balls.map((b) => ["ball_" + b.seq, { type: "STRING", enum: phrases(b) }]),
+    );
     const payload = balls.map((b) => ({
-      seq: b.seq,
+      field: "ball_" + b.seq,
       runs: b.batRuns,
       wicket: b.wicket,
       extra: b.extraType,
-      permitted: phrases(b),
     }));
     const result = await this.generate(
-      'Write one grounded commentary line per delivery using only its exact permitted phrases. Preserve placeholders. Return [{"seq":integer,"phrase":string}].',
+      "Choose a commentary line for each delivery from the phrases allowed for its field. Vary the wording and preserve all placeholders exactly.",
       payload,
-      z.array(z.object({ seq: z.number().int(), phrase: z.string() })),
+      z.record(z.string(), z.string()),
       true,
+      { type: "OBJECT", properties: fields, required: Object.keys(fields) },
     );
     const lines: Line[] = [];
     for (const b of balls) {
-      const items = result?.filter((i) => i.seq === b.seq);
       const signature = [b.batRuns, b.wicket, b.extraType, b.extras].join("/");
-      const fresh = items?.length === 1 ? items[0].phrase : undefined;
+      const fresh = result?.["ball_" + b.seq];
       const line = fresh && validateLine(b, fresh);
       if (fresh && line) {
         this.approved.set(signature, fresh);

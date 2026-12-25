@@ -113,11 +113,20 @@ export class MatchRoom extends DurableObject<Env> {
         type: "leaderboard",
         leaderboard: this.fans.ranks(match.cycle),
       });
-    if (this.ai.enabled) {
+    // A local dev server may be left running for hours between browser tests.
+    const idlePreview =
+      this.env.LOCAL_PREVIEW === "true" && !this.ctx.getWebSockets().length;
+    if (idlePreview) this.pending = [];
+    if (this.ai.enabled && !idlePreview) {
       this.pending.push(ball);
-      if (this.pending.length >= 8 || match.ended)
-        this.ctx.waitUntil(this.enrich(this.pending.splice(0)));
-      if (match.ended) this.ctx.waitUntil(this.summarize(match));
+      if (this.pending.length >= 8 || match.ended) {
+        // Keep both tasks off the delivery path. Avoid a burst of simultaneous
+        // provider calls at the innings boundary, even if commentary fails.
+        const batch = this.enrich(this.pending.splice(0));
+        this.ctx.waitUntil(
+          match.ended ? batch.finally(() => this.summarize(match)) : batch,
+        );
+      }
     }
     if (ball.wicket)
       this.ctx.waitUntil(pushWicket(this.env, this.fans.sql, ball));

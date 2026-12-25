@@ -22,10 +22,22 @@ const response = (value: unknown) =>
     candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }],
   });
 afterEach(() => vi.unstubAllGlobals());
+it("recovers a timed-out summary and stops after one retry on service failure", async () => {
+  const { provider, ai } = setup();
+  provider
+    .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+    .mockResolvedValueOnce(response({ indices: [0, 1, 2] }));
+  expect(await ai.highlights(match)).toHaveLength(3);
+  expect(provider).toHaveBeenCalledTimes(2);
+  const second = setup();
+  second.provider.mockResolvedValue(new Response(null, { status: 503 }));
+  expect(await second.ai.highlights(match)).toBeNull();
+  expect(second.provider).toHaveBeenCalledTimes(2);
+});
 it("separates fresh lines from equivalent cached outcomes when quota runs out", async () => {
   const { provider, ai } = setup();
   provider
-    .mockResolvedValueOnce(response([{ seq: 1, phrase: "Six for {batter}!" }]))
+    .mockResolvedValueOnce(response({ ball_1: "Six for {batter}!" }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }));
   expect((await ai.lines([ball]))[0]).toEqual({
     ballSeq: 1,
@@ -42,7 +54,7 @@ it("separates fresh lines from equivalent cached outcomes when quota runs out", 
 it("drops invented commentary and duplicate highlight references", async () => {
   const { provider, ai } = setup();
   provider
-    .mockResolvedValueOnce(response([{ seq: 1, phrase: "Hundred for Rao!" }]))
+    .mockResolvedValueOnce(response({ ball_1: "Hundred for Rao!" }))
     .mockResolvedValueOnce(response({ indices: [1, 1, 3] }));
   expect(await ai.lines([ball])).toEqual([]);
   expect(await ai.highlights(match)).toBeNull();
@@ -71,4 +83,19 @@ it("local-only mode never contacts Gemini even when credentials exist", async ()
   expect(await ai.moderate("Nice shot")).toBe(true);
   expect(await ai.lines([ball])).toEqual([]);
   expect(provider).not.toHaveBeenCalled();
+});
+it("requires one fact-constrained field per sequence, even for repeated outcomes", async () => {
+  const { provider, ai } = setup();
+  const batch = Array.from({ length: 8 }, (_, i) => ({ ...ball, seq: i + 1 }));
+  const keys = batch.map((b) => "ball_" + b.seq);
+  provider.mockResolvedValueOnce(
+    response(Object.fromEntries(keys.map((key) => [key, "Six for {batter}!"]))),
+  );
+  const lines = await ai.lines(batch);
+  const schema = JSON.parse(provider.mock.calls[0][1].body).generationConfig
+    .responseSchema;
+  expect(schema.required).toEqual(keys);
+  expect(schema.properties.ball_8.enum).not.toContain("Four for {batter}!");
+  expect(lines.map((l) => l.ballSeq)).toEqual(batch.map((b) => b.seq));
+  expect(lines.every((l) => l.source === "fresh")).toBe(true);
 });

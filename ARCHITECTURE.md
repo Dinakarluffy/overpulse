@@ -6,17 +6,17 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 
 ## Evaluator notes
 
-**₹0 local preview.** The current build runs through Wrangler on loopback. No cloud account or billing was used. No public availability, Gemini quota or external latency claim follows from these tests.
+**₹0 local preview target.** The current build runs through Wrangler on loopback. An opt-in test used the real Gemini API. Public availability, free-tier allowances and billing have not been verified.
 
 | Requirement | Local result | Outstanding evidence |
 |---|---|---|
 | M1 | Signup, login, fan denial and configured admin access passed. Revoking the admin ID took effect even with the old token. | Deployed authentication CPU usage |
 | M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** In a separate development history of 907 balls, 10 gaps exceeded 3 seconds. Public uptime and 50-client behavior remain untested. |
 | M4 | A 20-request race accepted one pick. Separate settlement and late-lock tests used actual deliveries. | Production concurrency |
-| M5 | Rate limiting, 422 for a locally recognized insult and live chat across tabs passed. | Local preview uses a limited text filter. Real Gemini moderation is unverified. |
-| M6 | Stored statistics and refusal checks passed. Gemini is disabled locally. Factual commentary only in this preview. | All live AI coverage remains unverified. Gemini chooses constrained phrases and may reuse validated wording. |
+| M5 | Rate limiting and two-tab chat passed. Real Gemini moderation accepted cricket praise and rejected a targeted insult with 422 before storage or fan-out. | Broader moderation quality, multilingual checks and sustained quota |
+| M6 | A real paraphrased question was answered from recorded runs. Eight consecutive deliveries in a local Chrome session received fresh Gemini-selected commentary. | Continuous AI coverage remains unverified. Quota exhaustion or timeouts can lead to reused lines or factual fallback. |
 | M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
-| G1 and G2 | Single match owner. No two-instance Redis service. Three-highlight selection tested using mocked model responses. | No live Redis or Gemini summary claim |
+| G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
 | Bonus | Offline reload passed. Simulated speech transcription filled an editable question. Push has a local disabled state. | Real microphone, installability on devices and background push delivery |
 
 ### Live verification targets

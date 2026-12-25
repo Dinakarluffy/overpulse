@@ -15,6 +15,7 @@ export type Env = {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   LOCAL_ONLY?: string;
+  LOCAL_PREVIEW?: string;
 };
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", async (c, next) => {

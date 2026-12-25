@@ -2,7 +2,7 @@
 
 A simulated India vs Australia T20 match centre. The match runs on a local Cloudflare Workers emulator and persists in SQLite. Every delivery has a sequence number, including wides and no-balls. Fans can follow the match, compete on next-over predictions, chat and ask questions about the current innings.
 
-**Local preview only.** No production URL, public repository, payment method or live Gemini verification. Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) before assessing the demo.
+**Local preview only.** Real Gemini responses were tested using synthetic data on the local app. There is no production URL or public repository. Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) before assessing the demo.
 
 ## Run locally
 
@@ -20,6 +20,15 @@ Open [the local match](http://127.0.0.1:8787/). The first match request schedule
 - The React build is served from `dist`. Rebuild with `npm.cmd run build` after UI changes. Changes to Worker modules can restart the emulator and cause a brief gap.
 - No account is needed to watch. Use fictional credentials for test accounts. Do not enter sensitive information in chat or questions.
 - The browser may use an external speech service if you explicitly enable voice input. Use the text field to stay entirely local.
+
+## Optional Gemini testing
+
+Use an unbilled project and check its free limits in AI Studio. Enter the key only in the ignored `.dev.vars`. Keep the generated signing keys. Set `LOCAL_ONLY=false`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_DAILY_LIMIT` and `GEMINI_RPM`, then restart the server. The tested model was `gemini-3.1-flash-lite`. Disabling local-only mode permits external requests, including moderation, questions, commentary, summaries and opt-in Web Push. Only use synthetic or non-sensitive inputs.
+
+The local development command pauses automatic Gemini work while there are no connected viewers. Simulator scoring continues. Close browser tabs when finished to preserve quota. Setting `LOCAL_ONLY=true` and restarting disables external server calls. The app-side caps do not control the provider's billing settings.
+
+- `npm.cmd run gemini-test` builds a disposable local Worker and runs Chrome with fake responses. No live provider requests.
+- `npm.cmd run gemini-test -- --live` explicitly uses the configured key for up to five Google requests per invocation. This isolated suite does not share the preview database's counters. Leave quota available and close other viewers before using it.
 
 ## Try the demo
 
