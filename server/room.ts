@@ -4,6 +4,7 @@ import { advance, draw } from "./cricket";
 import type { Env } from "./index";
 import { Fans } from "./fans";
 import { Gemini, answer, sensitive } from "./ai";
+import { Granite } from "./granite";
 import { authenticate, error } from "./auth";
 import { z } from "zod";
 import { pushWicket, subscribe } from "./push";
@@ -14,7 +15,8 @@ const period = 2500;
 export class MatchRoom extends DurableObject<Env> {
   history = new History(this.ctx.storage.sql);
   fans = new Fans(this.ctx.storage.sql);
-  ai = new Gemini(this.env, this.ctx.storage.sql);
+  granite = new Granite(this.env, this.ctx.storage.sql);
+  ai = new Gemini(this.env, this.ctx.storage.sql, this.granite.enabled);
   pending: Ball[] = [];
   summary?: string[] = this.loadSummary();
   loadSummary() {
@@ -31,10 +33,13 @@ export class MatchRoom extends DurableObject<Env> {
       summary: this.summary,
       local: this.env.LOCAL_ONLY === "true",
       ai: this.ai.enabled,
+      granite: this.granite.enabled,
     };
   }
   async enrich(balls: Ball[]) {
-    const lines = await this.ai.lines(balls);
+    const lines = await (this.granite.enabled ? this.granite : this.ai).lines(
+      balls,
+    );
     // One patch per block keeps commentary inside the daily SQLite write budget.
     const byBlock = new Map<number, Line[]>();
     for (const line of lines) {
@@ -62,6 +67,7 @@ export class MatchRoom extends DurableObject<Env> {
       if (b) {
         b.commentary = line.commentary;
         b.source = line.source;
+        b.provider = line.provider;
       }
       this.broadcast({ type: "commentary", ...line });
     }
@@ -117,9 +123,12 @@ export class MatchRoom extends DurableObject<Env> {
     const idlePreview =
       this.env.LOCAL_PREVIEW === "true" && !this.ctx.getWebSockets().length;
     if (idlePreview) this.pending = [];
-    if (this.ai.enabled && !idlePreview) {
+    if ((this.granite.enabled || this.ai.enabled) && !idlePreview) {
       this.pending.push(ball);
-      if (this.pending.length >= 8 || match.ended) {
+      if (
+        this.pending.length >= (this.granite.enabled ? 2 : 8) ||
+        match.ended
+      ) {
         // Keep both tasks off the delivery path. Avoid a burst of simultaneous
         // provider calls at the innings boundary, even if commentary fails.
         const batch = this.enrich(this.pending.splice(0));

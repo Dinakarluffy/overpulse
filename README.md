@@ -2,7 +2,7 @@
 
 A simulated India vs Australia T20 match centre. The match runs on a local Cloudflare Workers emulator and persists in SQLite. Every delivery has a sequence number, including wides and no-balls. Fans can follow the match, compete on next-over predictions, chat and ask questions about the current innings.
 
-**Local preview only.** Real Gemini responses were tested using synthetic data on the local app. There is no production URL or public repository. Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) before assessing the demo.
+**Local preview only.** Real Cloudflare Workers AI and Gemini responses were tested using synthetic data on the local app. There is no production URL or public repository. Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) before assessing the demo.
 
 ## Run locally
 
@@ -20,6 +20,17 @@ Open [the local match](http://127.0.0.1:8787/). The first match request schedule
 - The React build is served from `dist`. Rebuild with `npm.cmd run build` after UI changes. Changes to Worker modules can restart the emulator and cause a brief gap.
 - No account is needed to watch. Use fictional credentials for test accounts. Do not enter sensitive information in chat or questions.
 - The browser may use an external speech service if you explicitly enable voice input. Use the text field to stay entirely local.
+
+## Local AI preview
+
+| Command | Address | Model access |
+|---|---|---|
+| `npm.cmd run dev` | [Port 8787](http://127.0.0.1:8787/) | No Cloudflare AI. With `LOCAL_ONLY=true` the server uses no external services. Configuring Gemini and setting `LOCAL_ONLY=false` enables Gemini, including commentary. |
+| `npm.cmd run dev:ai` | [Port 8788](http://127.0.0.1:8788/) | Granite commentary, Gemini for unfamiliar questions, moderation and highlights. Requires Wrangler OAuth and `LOCAL_ONLY=false`. |
+
+To run the second mode, configure Gemini below, check your Cloudflare free allowance and run `npx wrangler login` once if signed out. Start `npm.cmd run dev:ai`. The build step uses Wrangler's dry run. No public deployment or registered subdomain is needed. Restart the command after code edits. This preview persists separate accounts, match history and usage counters under `.local/ai-preview`. The two local databases share provider allowances, so close unused previews.
+
+The loopback app uses a private Miniflare service to call [IBM Granite on Cloudflare](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/). The Node process uses the local Wrangler CLI to obtain the OAuth token in memory and only sends it to Cloudflare. Keep tokens out of source files and the browser. If Wrangler has multiple accounts, select one using `CLOUDFLARE_ACCOUNT_ID`. See [live and failure tests](docs/TESTING.md#cloudflare-workers-ai-and-gemini).
 
 ## Optional Gemini testing
 

@@ -206,21 +206,52 @@ export function sensitive(t: string) {
   return /@|(?:\d[ .-]?){8}|password|api.?key|https?:|bearer /i.test(t);
 }
 // Only allow phrases whose entire meaning follows from this delivery.
-function phrases(b: Ball) {
+export function phrases(b: Ball) {
   if (b.wicket)
-    return ["{bowler} gets {batter}!", "{batter} is out to {bowler}."];
+    return [
+      "{bowler} gets {batter}!",
+      "{batter} is out to {bowler}.",
+      "Wicket! {bowler} removes {batter}.",
+    ];
   if (b.extraType)
-    return ["{bowler} sends down a {extra}.", "A {extra} from {bowler}."];
+    return [
+      "{bowler} sends down a {extra}.",
+      "A {extra} from {bowler}.",
+      "{extra}! An extra for the batting side.",
+    ];
   if (!b.batRuns)
     return [
       "{bowler} keeps {batter} scoreless.",
       "No run for {batter} off {bowler}.",
+      "Dot ball from {bowler}.",
+      "{batter} can't score this time.",
     ];
   if (b.batRuns === 6)
-    return ["Six for {batter}!", "{batter} takes six off {bowler}."];
+    return [
+      "Six for {batter}!",
+      "{batter} takes six off {bowler}.",
+      "Over the rope! Six for {batter}.",
+      "A maximum for {batter}!",
+    ];
   if (b.batRuns === 4)
-    return ["Four for {batter}!", "{batter} takes four off {bowler}."];
-  return ["{batter} takes {runs} off {bowler}.", "{runs} for {batter}."];
+    return [
+      "Four for {batter}!",
+      "{batter} takes four off {bowler}.",
+      "Boundary! Four for {batter}.",
+      "{batter} finds the rope for four.",
+    ];
+  if (b.batRuns === 1)
+    return [
+      "One for {batter}.",
+      "{batter} takes a single.",
+      "A single off {bowler}.",
+      "{batter} picks up one.",
+    ];
+  return [
+    "{batter} takes {runs} off {bowler}.",
+    "{runs} for {batter}.",
+    "{batter} picks up {runs}.",
+  ];
 }
 export function validateLine(b: Ball, phrase: string) {
   if (!phrases(b).includes(phrase)) return null;
@@ -230,13 +261,22 @@ export function validateLine(b: Ball, phrase: string) {
     .replace("{extra}", b.extraType || "")
     .replace(
       "{runs}",
-      ["", "One", "Two", "Three"][b.batRuns] ?? String(b.batRuns),
+      (phrase.startsWith("{runs}")
+        ? ["", "One", "Two", "Three"]
+        : ["", "one", "two", "three"])[b.batRuns] ?? String(b.batRuns),
     );
 }
+// When Granite owns commentary, keep the final 10% of the configured daily
+// budget unallocated. A burst of questions can't spend chat's daily allowance.
+const shares = { chat: 0.5, ask: 0.3, summary: 0.1 };
+const geminiDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Los_Angeles",
+});
 export class Gemini {
   constructor(
     readonly env: Env,
     readonly sql: SqlStorage,
+    readonly hybrid = false,
   ) {}
   get enabled() {
     return !!(
@@ -253,13 +293,14 @@ export class Gemini {
     task: string,
     data: unknown,
     schema: z.ZodType<T>,
-    optional = false,
+    job: keyof typeof shares | "commentary",
     responseSchema?: Record<string, unknown>,
-    retryTransient = optional,
+    retryTransient = job === "summary" || job === "commentary",
   ): Promise<T | null> {
     if (!this.enabled || Date.now() < this.cooldownUntil) return null;
-    const day = new Date().toISOString().slice(0, 10),
-      max = Number(this.env.GEMINI_DAILY_LIMIT);
+    const day = geminiDate.format(Date.now());
+    const max = Number(this.env.GEMINI_DAILY_LIMIT);
+    const optional = job === "summary" || job === "commentary";
     const since = Date.now() - 60000;
     this.window = this.window.filter((t) => t >= since);
     if (
@@ -274,11 +315,19 @@ export class Gemini {
         this.window.length >= Math.max(1, Number(this.env.GEMINI_RPM || 5) - 2))
     )
       return null;
+    let key = day;
+    let limit = optional ? Math.floor(max * 0.6) : max;
+    if (this.hybrid) {
+      if (job === "commentary") return null;
+      key = day + "/" + job;
+      limit = Math.floor(Math.min(max, 500) * shares[job]);
+    }
+    if (!limit) return null;
     const used = this.sql
       .exec(
         "INSERT INTO usage(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1 WHERE n<? RETURNING n",
-        day,
-        optional ? Math.floor(max * 0.6) : max,
+        key,
+        limit,
       )
       .toArray();
     if (!used.length) return null;
@@ -317,14 +366,7 @@ export class Gemini {
       );
       if (res.status === 429) this.cooldownUntil = Date.now() + 60000;
       if (res.status >= 500 && retryTransient)
-        return this.generate(
-          task,
-          data,
-          schema,
-          optional,
-          responseSchema,
-          false,
-        );
+        return this.generate(task, data, schema, job, responseSchema, false);
       if (!res.ok) return null;
       const json = await res.json<{
         candidates: { content: { parts: { text: string }[] } }[];
@@ -339,14 +381,7 @@ export class Gemini {
         error instanceof Error &&
         ["TimeoutError", "AbortError"].includes(error.name)
       )
-        return this.generate(
-          task,
-          data,
-          schema,
-          optional,
-          responseSchema,
-          false,
-        );
+        return this.generate(task, data, schema, job, responseSchema, false);
       return null;
     }
   }
@@ -357,6 +392,7 @@ export class Gemini {
       'Block insults, threats, profanity, spam and hate in any language. Allow normal cricket criticism. Return {"allowed":boolean}.',
       text,
       z.object({ allowed: z.boolean() }),
+      "chat",
     );
     return result?.allowed ?? null;
   }
@@ -368,14 +404,17 @@ export class Gemini {
       )
     )
       return "unsupported";
+    const known = localIntent(question);
+    if (known !== "unsupported") return known;
     const ai = await this.generate(
       'Classify one current innings aggregate only. Reject unrelated, ambiguous, hypothetical, historical or player-specific queries. Return {"intent":"one of ' +
         intents.join(", ") +
         '"}',
       question,
       z.object({ intent: z.enum(intents) }),
+      "ask",
     );
-    return ai?.intent ?? localIntent(question);
+    return ai?.intent ?? "unsupported";
   }
   async lines(balls: Ball[]): Promise<Line[]> {
     if (!balls.length) return [];
@@ -393,7 +432,7 @@ export class Gemini {
       "Choose a commentary line for each delivery from the phrases allowed for its field. Vary the wording and preserve all placeholders exactly.",
       payload,
       z.record(z.string(), z.string()),
-      true,
+      "commentary",
       { type: "OBJECT", properties: fields, required: Object.keys(fields) },
     );
     const lines: Line[] = [];
@@ -425,7 +464,7 @@ export class Gemini {
       'Select exactly three distinct highlights in importance order. Return {"indices":[0,1,2]} using valid zero-based fact indices.',
       facts,
       z.object({ indices: z.array(z.number().int().min(0).max(4)).length(3) }),
-      true,
+      "summary",
     );
     return result && new Set(result.indices).size === 3
       ? result.indices.map((n) => facts[n])

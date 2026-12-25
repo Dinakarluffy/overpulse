@@ -193,6 +193,7 @@ function App() {
             </div>
             <footer>
               Simulated T20 · Match {m.cycle} · Delivery #{m.lastSeq} ·{" "}
+              {m.granite && "Granite commentary · "}
               {m.ai ? "Gemini enabled" : "Recorded match data · Gemini off"}
             </footer>
           </>

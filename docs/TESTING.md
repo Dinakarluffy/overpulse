@@ -12,6 +12,33 @@
 | 4. Browser | Installed Chrome via Playwright at 1360, 768, 390 and 360 px widths | Passed. Includes Q&A, mocked speech transcription, Escape dismissal, scorecard, signup, prediction lock, a message in two tabs, rankings, offline reload and reconnect. |
 | 5. Local regression | Type check, production asset build, 29 unit tests, Worker dry run and isolated Miniflare admin, contract, browser, settlement and final load run | Passed locally. Vite reported nonfatal Lucide module directive warnings. No upload was performed. |
 
+### Cloudflare Workers AI and Gemini
+
+The hybrid build passed TypeScript, the Vite build, Wrangler dry run, 52 unit tests, the isolated admin test and the Gemini fixture. The real AI preview ran on loopback port 8788. This machine used Wrangler OAuth with the Workers AI REST endpoint. The account had no registered subdomain for the remote binding session. No production Worker was deployed.
+
+| Real Granite sample | Deliveries | Fresh selections in stored history | AI requests | Maximum score delay | Maximum time to commentary |
+|---|---:|---:|---:|---:|---:|
+| Mobile Chrome at 390 px | 2–13 | 12/12 | 6 | 17 ms | 4,423 ms |
+| 50 local sockets plus replay | 31–62 | 32/32 | 16 | 13 ms | Not measured |
+| Mobile Chrome after restart | 137–148 | 12/12 | 6 | 70 ms | 4,830 ms |
+
+The socket test delivered 1,600 of 1,600 scored receipts, with p95 of 9 ms and longest interval of 2,518 ms. The additional socket received 62 replay-plus-live events. All fans shared the same commentary work. The browser tests compared the WebSocket patches with REST history and checked six visible lines in Overview. The first 44 selections survived a process restart. The preview continued scoring with no viewers and left those idle deliveries as ball data.
+
+**Usage estimate.** The 28 measured requests used 9.334 reported neurons with 62–64 input tokens and 19–29 output tokens per pair. The sample mean was 0.3334 neurons per pair. Multiplying by 17,280 pairs gives about 5,761 neurons per day at the same rate. This excludes exploratory prompts, unpaired final balls, other account usage and any changes to model pricing or output. The free allowance is shared. Continuous 24-hour coverage has not been established.
+
+**Quality and failure checks.** Granite selected a permitted line for each sampled outcome. It sometimes repeated a phrase on successive boundaries. In a separate isolated test a simulated service waited 3.8 seconds and returned 503. Six events reached the socket and storage with a maximum gap of 2,516 ms. Ball three arrived before the failure. The provider received one attempt and the app kept the factual descriptions. Unit tests cover 429, malformed selections, timeouts, reuse with different player names and quota exhaustion. A real Gemini question phrased as a request for the batting side's tally matched 201/6 after 19.3 overs at sequence 119.
+
+To reproduce, follow [local AI preview setup](../README.md#local-ai-preview). In a second terminal run the commands below. Both live samples use real Cloudflare quota and a Gemini summary can run at an innings boundary. Close other viewers first. The outage test uses the current dry-run bundle and no provider quota.
+
+```powershell
+node tests/granite-outage.mjs
+npm.cmd run granite-test -- --live
+$env:BASE_URL='http://127.0.0.1:8788'
+$env:CLIENTS='50'
+$env:BALLS='32'
+npm.cmd run load
+```
+
 ### Live Gemini follow-up
 
 After the initial regression, type checking, the production build and **31 unit tests** passed, including two new provider cases. A direct Chrome check against the local Wrangler preview received fresh Gemini commentary for **8 consecutive deliveries** and answered a paraphrased score question. Overview displays the latest six lines.

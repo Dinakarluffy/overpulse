@@ -242,8 +242,11 @@ export function Feed({
                 {b.bowler} to {b.batter}
               </strong>{" "}
               <span>{b.commentary || description(b)}</span>
-              {b.source === "fresh" && <small> · Gemini</small>}
+              {b.source === "fresh" && (
+                <small> · {b.provider ?? "Gemini"}</small>
+              )}
               {b.source === "cached" && <small> · Reused AI line</small>}
+              {!b.commentary && <small> · Ball data</small>}
             </div>
             <span className="at">
               {b.score.runs}/{b.score.wickets}

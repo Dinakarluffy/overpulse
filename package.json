@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node tools/local.mjs && npm run build && wrangler dev --local --ip 127.0.0.1 --port 8787 --var LOCAL_PREVIEW:true",
+    "dev:ai": "node tools/local.mjs && npm run build && wrangler deploy --dry-run --outdir .local/bundle && node tools/ai-preview.mjs",
+    "granite-test": "node tests/granite-live.mjs",
     "build": "vite build",
     "check": "tsc --noEmit",
     "test": "vitest run",

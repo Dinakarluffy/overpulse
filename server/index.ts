@@ -7,6 +7,8 @@ export type Env = {
   AUTH: DurableObjectNamespace<Identity>;
   JWT_SECRET: string;
   ADMIN_ID?: string;
+  AI?: Ai;
+  GRANITE_PREVIEW?: Fetcher;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   GEMINI_DAILY_LIMIT?: string;

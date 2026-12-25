@@ -46,6 +46,7 @@ export class History {
         if (line) {
           b.commentary = line.commentary;
           b.source = line.source;
+          b.provider = line.provider;
         }
         if (b.seq > since && b.seq <= end) yield b;
       }

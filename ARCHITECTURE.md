@@ -6,7 +6,7 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 
 ## Evaluator notes
 
-**₹0 local preview target.** The current build runs through Wrangler on loopback. An opt-in test used the real Gemini API. Public availability, free-tier allowances and billing have not been verified.
+**₹0 local preview target.** The app runs on loopback. Opt-in tests used real Workers AI and Gemini requests. No public app was created. The measured token usage and the short tests below cannot establish a monthly bill, daily uptime or performance over the internet.
 
 | Requirement | Local result | Outstanding evidence |
 |---|---|---|
@@ -14,7 +14,7 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 | M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** In a separate development history of 907 balls, 10 gaps exceeded 3 seconds. Public uptime and 50-client behavior remain untested. |
 | M4 | A 20-request race accepted one pick. Separate settlement and late-lock tests used actual deliveries. | Production concurrency |
 | M5 | Rate limiting and two-tab chat passed. Real Gemini moderation accepted cricket praise and rejected a targeted insult with 422 before storage or fan-out. | Broader moderation quality, multilingual checks and sustained quota |
-| M6 | A real paraphrased question was answered from recorded runs. Eight consecutive deliveries in a local Chrome session received fresh Gemini-selected commentary. | Continuous AI coverage remains unverified. Quota exhaustion or timeouts can lead to reused lines or factual fallback. |
+| M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The model selects from fact-constrained lines. Wording can repeat. Full-day coverage and the native deployed AI binding remain unverified. |
 | M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
 | G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
 | Bonus | Offline reload passed. Simulated speech transcription filled an editable question. Push has a local disabled state. | Real microphone, installability on devices and background push delivery |
@@ -26,7 +26,7 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 | M1, M4 | Server-enforced roles and transactional predictions. Free compute time could affect password hashing under concurrency. | Report auth status codes, observed sign-in latency and results of racing 20 duplicate predictions. |
 | M2, M3 | An alarm targets 2.5 seconds between balls even without viewers. Alarms can be delayed. Exhausted daily limits may interrupt play or replay. No guaranteed uptime or subsecond delivery. | Report test window, longest idle and active ball gaps, sequence continuity, maximum latency across 50 clients, missed counts and disconnect recovery. Disclose any interval over 3 seconds or live latency of 1 second or more. |
 | M5 | Gemini screens eligible chat. If quota runs out, unchecked messages are temporarily unavailable. | Show approved fan-out, 422 for abuse, 429 for the sixth attempt and any actual provider outages. |
-| M6 | Attempt a grounded Gemini line per ball asynchronously. On limited quota, reuse validated AI wording for equivalent facts or show explicit factual fallback. Cached wording is not a fresh generation. Q&A supports verified statistical intents. | Report total balls, fresh AI lines, reused lines, pending and fallback counts. Mark any unmet per-ball generation as partial. Include unsupported question tests. |
+| M6 | Attempt a grounded Granite selection per delivery asynchronously. Reuse validated wording only for equivalent facts or keep the ball description. Gemini interprets unfamiliar statistical questions. | Report total balls, fresh AI lines, reused lines, pending and fallback counts. Mark any unmet per-ball generation as partial. Include unsupported question tests. |
 | M7 | Mobile, desktop, connection state and accessible interaction | Record browsers, mobile widths, keyboard and offline findings, test commands and commit. |
 | G1 | **Outside the public design.** One match object handles all fans. No two-instance Redis deployment is claimed. | A local two-process Redis exercise, if completed, is reported separately. This is a topology choice within the free deployment, not a claim that Redis always costs money. |
 | G2 | Attempt a summary with three verified highlights if Gemini quota permits | Distinguish AI summaries from recorded score facts. Report coverage per completed innings. |
@@ -48,7 +48,8 @@ flowchart TD
     Room -->|"schedule next tick"| Alarm
     Room <-->|"atomic changes and replay"| Data[("Private SQLite match history")]
     Room -->|"after commit"| Sockets["Connected fans"]
-    Room -->|"quota checked, no credentials or personal data"| AI["Gemini free tier"]
+    Room -->|"outcomes and permitted phrases"| AI["Cloudflare Workers AI · Granite"]
+    Room -->|"questions, moderation, highlights"| Gemini["Gemini Flash Lite"]
     Room -->|"opt-in wickets"| Push["Browser push service"]
     Fan <--> Cache[("IndexedDB and cached shell")]
 ```
@@ -64,10 +65,11 @@ Estimates below assume an otherwise unused free account, one continuously active
 | Worker HTTP requests | 100,000/day, 10 ms CPU per request | Keep the router thin. No repeated score polling. Test actual CPU and subrequests. |
 | Durable Object requests | 100,000/day | 34,560 alarms/day before retries. Allow for HTTP, upgrades, inter-object calls, incoming socket traffic and optional recovery checks. Outbound socket sends are excluded from request billing. |
 | Durable Object duration | 13,000 GB-s/day | 86,400 seconds × 0.128 GB gives about 11,059 GB-s/day for a continuously resident match. Keep identity short-lived. Two full-time objects would exceed this estimate. |
-| SQLite writes | 100,000 rows/day | One block write and one `setAlarm` write per delivery give 69,120/day. About 30,880 remain for all other operations, including indexes, users, chat, predictions, AI patches, retries and deletes. Measure real writes. |
+| SQLite writes | 100,000 rows/day | One block update and one alarm per delivery give 69,120/day. About 17,280 commentary patches and 1,080 quota reservations bring the estimate to 87,480 before boundary splits, indexes, fans, settlements and retries. Measure actual writes before release. |
 | SQLite reads | 5 million rows/day | Read indexed ranges of blocks. Keep the current scoreboard in memory and bound historical reads to the requested range. Test large `since=0` joins and count rows read. |
 | Storage | 1 GB per object and 5 GB per account | Up to 1,313,280 deliveries over 38 full days. At 400 stored bytes each, about 525 MB before overhead. Measure database size per 10,000 deliveries including metadata and non-ball records. |
-| Gemini | Project and model specific | Check [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) for requests/minute, tokens/minute and daily requests. Count all four tasks, including retries. |
+| Workers AI | [10,000 neurons/day on Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/) | Measured 9.334 neurons for 28 requests covering 56 balls. At 17,280 pairs/day this projects to about 5,761 neurons. More partial batches, usage by other applications or longer output change the result. |
+| Gemini | Project and model specific | The supplied Flash Lite dashboard showed 15 requests/minute, 250,000 input tokens/minute and 500 requests/day. The local configuration is stricter. Confirm current [limits](https://ai.google.dev/gemini-api/docs/rate-limits) before release. |
 
 A separate ball insert, scoreboard update and alarm every tick would already cost 103,680 writes/day. Instead append to one small record containing the current checkpoint. Avoid extra per-ball jobs, metrics writes or index updates. Keep a reserve for auth, chat, prediction settlement and replay. When approaching limits, disable optional summaries and nonessential background work first. If core writes fail, report the last confirmed score and degraded service. Verify recovery after limits reset at 00:00 UTC. Never invent missed balls or timestamps, discard history to conceal gaps, enable paid spillover or bypass quotas.
 
@@ -196,20 +198,22 @@ Authenticate, validate nonempty bounded text and apply a rolling ten-second wind
 
 Use local checks for obvious abuse followed by Gemini classification for remaining messages. Request a bounded decision and category. Validate the schema before use. A blocked message returns 422 without storage or broadcast. A timeout or malformed verdict returns 503 if the message cannot be cleared. Store approved text, then publish only to that match. Check multilingual abuse, obfuscation, normal disappointment and legitimate cricket banter.
 
-## M6 and G2 · Gemini boundaries
+## M6 and G2 · Provider boundaries
 
-| Task | Supply to Gemini | Application validation and failure behavior |
+| Task | Model input | Application validation and failure behavior |
 |---|---|---|
-| Commentary | Each actual delivery's ID, participants, outcome and recorded facts only | Request a single short line per ID using fact placeholders and constrained phrasing. Reject unsupported claims about shots, speed or milestones. Render verified names and numbers server-side. |
+| Commentary | Granite receives one or two outcome slots and constrained phrases with placeholders | Map each slot back to its original sequence, validate against that delivery and substitute the actual names. No fan data or player names enter this prompt. |
 | Ask the match | Question as untrusted text, approved intents and available entity names | Parse structured intent. Resolve entities, reject unknown requests and query only predefined functions. No generated SQL. Build the final answer from exact returned fields. |
 | Moderation | Only the submitted text plus policy | Validate allow/block decision, fail safely and avoid sending account details |
 | Innings summary | Frozen innings facts and eligible highlight IDs | Require three distinct supported references, check each and render exact values. Use recorded score, wickets and legal count if the innings is unusually short. |
 
-**Commentary lifecycle.** Broadcast the score before doing any language work. Treat missing commentary as pending. Combine actual consecutive deliveries into bounded structured requests only when allowance permits. Validate one ID and the permitted facts per line, then store patches in groups and send `commentary` events by `ballSeq`. Recover pending work from stored blocks after a restart. Never hold the alarm handler open waiting on Gemini. Cap in-flight work, retries and pending age.
+**Commentary lifecycle.** Commit and broadcast the ball immediately. MatchRoom batches pairs across all viewers, flushing a single remaining delivery at the innings boundary. The first delivery waits up to one normal ball interval for its partner before inference. The server validates each response independently, saves patches by history block and broadcasts `commentary` with `ballSeq`, `provider` and `source`. A restart can lose an in-memory pending pair. Persisted balls and completed patches survive. Local previews skip background AI while no WebSocket viewer is connected.
 
-**Free quota policy.** One call per delivery would require 34,560 requests/day. Even groups of 12 would need 2,880 calls/day with up to 27.5 seconds of collection delay. Compare those figures against the real project before enabling a mode. Reserve quota for moderation and Ask. Use server-side request and token counters with conservative limits and backoff on 429. Skip optional summaries before exhausting interactive capacity. No automatic billing upgrade.
+**Free quota policy.** Granite requests allow 38 output tokens. The match object reserves 16 requests at a time in SQLite, up to 18,000 attempts per UTC day. Unused slots are lost on restart. This controls attempts, while Cloudflare meters actual neurons at account level. After a transport error the room waits 60 seconds before trying Granite again. It never transfers this traffic to Gemini. The hybrid Gemini budget allocates 50% to moderation, 30% to unfamiliar questions and 10% to highlights with the remainder held back. Read [AI usage](docs/AI_USAGE.md) for the separate Gemini-only preview.
 
-For equivalent outcomes, a reviewed Gemini-generated phrase may be reused only with identical supported fact types and placeholders bound to the actual delivery. Track every line as fresh AI, cached AI, pending or factual fallback. If fresh generation cannot cover every ball, disclose partial M6 coverage. A score-only fallback is always labeled. Never substitute a templated line for a fresh generation in the metrics.
+**Fallback and evidence.** Only identical outcome types with the same runs, extras and wicket flag may reuse a previously validated phrase. Rebind the actual names. The UI distinguishes a fresh provider selection, a reused line and ball data. Report incomplete M6 coverage when a model cannot supply a new selection.
+
+**Local verification path.** The signed-in Wrangler account lacked a registered subdomain for a remote binding session. On port 8788 the local Worker calls a private Miniflare service that forwards only the commentary request to the fixed [Granite REST endpoint](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/). Node holds the Wrangler OAuth token in memory. The Worker, browser and database never receive it. A future deployed Worker uses the native `AI` binding in `wrangler.jsonc`. Local REST tests and mocked binding tests cover different boundaries.
 
 **Privacy and access.** Review [Gemini terms for unpaid services](https://ai.google.dev/gemini-api/terms) before enabling live AI. Scope the demo to eligible adult evaluators in supported free regions. Disclose free-tier data handling before submission of chat and questions. Reject personal or sensitive content, minimize and redact text, never forward identity or credentials and disable free model calls when eligibility or safety cannot be established. Use synthetic content in tests. Record resulting restrictions on the public link.
 

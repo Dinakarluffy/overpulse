@@ -22,6 +22,51 @@ const response = (value: unknown) =>
     candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }],
   });
 afterEach(() => vi.unstubAllGlobals());
+it("preserves Gemini capacity for paraphrases and moderation", async () => {
+  const { provider, ai } = setup();
+  expect(await ai.intent("Who is the top scorer?")).toBe("leader");
+  expect(await ai.intent("What is the current score?")).toBe("score");
+  expect(provider).not.toHaveBeenCalled();
+});
+it.each([100, 500])(
+  "reserves separate daily quotas with a %i request ceiling",
+  async (limit) => {
+    const { provider, ai } = setup();
+    const exec = vi.fn(() => ({ toArray: () => [{ n: 1 }] }));
+    const hybrid = new Gemini(
+      { ...ai.env, GEMINI_DAILY_LIMIT: String(limit) },
+      { exec } as unknown as SqlStorage,
+      true,
+    );
+    provider
+      .mockResolvedValueOnce(response({ intent: "score" }))
+      .mockResolvedValueOnce(response({ allowed: true }))
+      .mockResolvedValueOnce(response({ indices: [0, 1, 2] }));
+    await hybrid.intent("Tell me how the batting side is doing");
+    await hybrid.moderate("Good match");
+    await hybrid.highlights(match);
+    await hybrid.lines([ball]);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(exec).toHaveBeenNthCalledWith(
+      1,
+      expect.any(String),
+      expect.stringMatching(/\/ask$/),
+      limit * 0.3,
+    );
+    expect(exec).toHaveBeenNthCalledWith(
+      2,
+      expect.any(String),
+      expect.stringMatching(/\/chat$/),
+      limit * 0.5,
+    );
+    expect(exec).toHaveBeenNthCalledWith(
+      3,
+      expect.any(String),
+      expect.stringMatching(/\/summary$/),
+      limit * 0.1,
+    );
+  },
+);
 it("recovers a timed-out summary and stops after one retry on service failure", async () => {
   const { provider, ai } = setup();
   provider

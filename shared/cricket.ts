@@ -56,6 +56,7 @@ export type Ball = Outcome & {
   occurredAt: string;
   commentary?: string;
   source?: "fresh" | "cached" | "facts";
+  provider?: "Granite" | "Gemini";
 };
 export type Target = { cycle: number; innings: number; over: number };
 export const buckets = ["0-5", "6-10", "11+"] as const;

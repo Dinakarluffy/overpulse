@@ -18,4 +18,5 @@ export type Line = {
   ballSeq: number;
   commentary: string;
   source: "fresh" | "cached";
+  provider?: "Granite" | "Gemini";
 };

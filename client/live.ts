@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Snapshot, Ball } from "../shared/cricket";
 import type { Message, Rank } from "../shared/api";
-export type View = Snapshot & { local: boolean; ai: boolean };
+export type View = Snapshot & { local: boolean; ai: boolean; granite: boolean };
 export const path = "/api/matches/demo";
 export async function api<T>(
   url: string,
@@ -178,7 +178,9 @@ export function useLive() {
                 x.seq === item.ballSeq
                   ? {
                       ...x,
-                      ...{ commentary: item.commentary, source: item.source },
+                      commentary: item.commentary,
+                      source: item.source,
+                      provider: item.provider,
                     }
                   : x,
               ),
