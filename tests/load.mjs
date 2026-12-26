@@ -38,6 +38,8 @@ const now = await snapshot();
 assert.ok(now.lastSeq >= start.lastSeq + 2, "Idle alarm stopped");
 const clients = [],
   latencies = [],
+  arrivals = [],
+  traffic = {},
   measured = [],
   live = [],
   replay = [];
@@ -45,12 +47,21 @@ function connect(since, feed, measure = false) {
   const ws = new WebSocket(
     base.replace(/^http/, "ws") + "/ws?matchId=demo&since=" + since,
   );
+  let ready = false;
   ws.on("message", (raw) => {
     const b = JSON.parse(raw);
+    if (measure) {
+      const type = (traffic[b.type] ??= { frames: 0, bytes: 0 });
+      type.frames++;
+      type.bytes += raw.length;
+    }
+    if (b.type === "state") ready = true;
     if (b.type !== "ball") return;
     if (measure && feed.length < count) {
       latencies.push(Date.now() - Date.parse(b.occurredAt));
-      measured.push(performance.now() - Date.parse(b.occurredAt));
+      const received = performance.now() - Date.parse(b.occurredAt);
+      measured.push(received);
+      arrivals.push({ seq: b.seq, received, ready });
     }
     feed.push(b.seq);
   });
@@ -100,6 +111,19 @@ assert.deepEqual(
 latencies.sort((a, b) => a - b);
 measured.sort((a, b) => a - b);
 const upper = measured.map((t) => t - earliest);
+for (const ready of [false, true]) {
+  const group = arrivals.filter((a) => a.ready === ready);
+  const slow = group.filter((a) => a.received - earliest >= 1000);
+  if (group.length)
+    console.log(ready ? "After socket sync" : "Before socket sync", {
+      count: group.length,
+      aboveOneSecondUpperBound: slow.length,
+      confirmedLate: group.filter((a) => a.received - latest >= 1000).length,
+      slowSequences: [...new Set(slow.map((a) => a.seq))].slice(0, 15),
+      maxUpperMs: Math.max(...group.map((a) => a.received - earliest)),
+    });
+}
+console.log("Traffic for measured clients", traffic);
 const window = balls.filter((b) => b.seq >= now.lastSeq && b.seq <= seq.at(-1));
 const gaps = window
   .slice(1)

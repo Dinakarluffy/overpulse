@@ -3,13 +3,17 @@ import {
   type Match,
   type Ball,
   eligible,
+  recordBall,
+  type FinishedMatch,
   runRate,
   type Snapshot,
 } from "../shared/cricket";
+import { advance } from "../shared/scoring";
 const block = (seq: number) => Math.floor((seq - 1) / 64);
 export class History {
   match: Match;
   firstInnings?: Match;
+  previousMatch?: FinishedMatch;
   recent: Ball[];
   constructor(readonly sql: SqlStorage) {
     sql.exec(
@@ -20,6 +24,9 @@ export class History {
     );
     sql.exec(
       "CREATE TABLE IF NOT EXISTS first_innings(id INTEGER PRIMARY KEY, card TEXT NOT NULL)",
+    );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS previous_match(id INTEGER PRIMARY KEY, cards TEXT NOT NULL)",
     );
     const row = sql
       .exec("SELECT checkpoint FROM blocks ORDER BY id DESC LIMIT 1")
@@ -33,12 +40,58 @@ export class History {
         .toArray()[0];
       if (saved) this.firstInnings = JSON.parse(String(saved.card));
     }
+    for (const card of [this.match, this.firstInnings]) {
+      if (!card || card.overLog) continue;
+      card.overLog = [];
+      card.falls = [];
+      card.partnershipBalls = 0;
+      for (const b of this.range(card.startSeq - 1, card.lastSeq))
+        recordBall(card, b);
+    }
+    const previous = sql
+      .exec("SELECT cards FROM previous_match WHERE id=1")
+      .toArray()[0];
+    if (previous) this.previousMatch = JSON.parse(String(previous.cards));
+    else if (this.match.cycle > 1) this.restorePrevious();
     this.recent = [
       ...this.range(
         Math.max(this.match.startSeq - 1, this.match.lastSeq - 18),
         this.match.lastSeq,
       ),
     ];
+  }
+  // One-time upgrade for matches completed before archive support.
+  private restorePrevious() {
+    const cycle = this.match.cycle - 1;
+    const end =
+      this.match.innings === 2
+        ? this.firstInnings?.startSeq
+        : this.match.startSeq;
+    if (!end) return;
+    const balls: Ball[] = [];
+    for (let id = block(end - 1); id >= 0; id--) {
+      const rows = this.getBlock(id);
+      if (!rows.length) break;
+      balls.unshift(...rows.filter((b) => b.cycle === cycle));
+      if (rows[0].cycle < cycle) break;
+    }
+    if (!balls.length) return;
+    let m = initial(cycle, 1, balls[0].seq - 1);
+    let first: Match | undefined;
+    for (const b of balls) {
+      m = advance(m, b, Date.parse(b.occurredAt)).match;
+      if (m.ended && m.innings === 1) first = m;
+    }
+    if (first && m.ended && m.innings === 2) {
+      this.previousMatch = { first, second: m };
+      this.saveResult(this.previousMatch);
+    }
+  }
+  private saveResult(cards: FinishedMatch) {
+    this.sql.exec(
+      "INSERT OR REPLACE INTO previous_match VALUES(1,?)",
+      JSON.stringify(cards),
+    );
   }
   getBlock(id: number): Ball[] {
     const row = this.sql
@@ -73,6 +126,8 @@ export class History {
     if (b.seq !== this.match.lastSeq + 1 || arr.length !== (b.seq - 1) % 64)
       throw Error("Unexpected sequence");
     arr.push(b);
+    if (m.ended && m.innings === 2 && this.firstInnings?.cycle === m.cycle)
+      this.saveResult({ first: this.firstInnings, second: m });
     if (m.innings === 1 && m.ended) {
       this.sql.exec(
         "INSERT OR REPLACE INTO first_innings VALUES(1,?)",
@@ -87,6 +142,8 @@ export class History {
     );
   }
   committed(m: Match, b: Ball) {
+    if (m.ended && m.innings === 2 && this.firstInnings?.cycle === m.cycle)
+      this.previousMatch = { first: this.firstInnings, second: m };
     if (m.cycle !== this.match.cycle) this.firstInnings = undefined;
     if (m.innings === 1 && m.ended) this.firstInnings = m;
     this.match = m;
@@ -95,6 +152,10 @@ export class History {
   snapshot(): Snapshot {
     return {
       ...this.match,
+      previousMatch:
+        this.previousMatch?.second.cycle === this.match.cycle - 1
+          ? this.previousMatch
+          : undefined,
       firstInnings:
         this.match.innings === 2 &&
         this.firstInnings?.cycle === this.match.cycle

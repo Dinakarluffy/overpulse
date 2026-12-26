@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Snapshot, Ball } from "../shared/cricket";
+import { eligible, type Snapshot, type Ball } from "../shared/cricket";
+import { advance } from "../shared/scoring";
 import type { Message, Rank } from "../shared/api";
 export type View = Snapshot & { local: boolean; ai: boolean; granite: boolean };
 export const path = "/api/matches/demo";
@@ -54,6 +55,7 @@ export function useLive() {
   useEffect(() => {
     let active = true,
       ws: WebSocket | undefined,
+      current: View | undefined,
       timer: number,
       cursor = 0,
       inningsStart = 0,
@@ -62,6 +64,7 @@ export function useLive() {
       started = false,
       last = Date.now();
     function snapshot(m: View) {
+      current = m;
       inningsStart = m.startSeq;
       set(m);
       void saved(m).catch(() => {});
@@ -157,7 +160,37 @@ export function useLive() {
             }
             cursor = item.seq;
             last = Date.now();
-            feed((old) => [...old, item].slice(-250));
+            // Replay ends in a canonical state. Don't flash intermediate scores.
+            // During a rolling deployment an older room sends the entire state
+            // after every ball and has no over log for incremental updates.
+            if (!ready || !current?.overLog || current.ended) {
+              feed((old) => [...old, item].slice(-250));
+              return;
+            }
+            const b: Ball = item;
+            const { match: next } = advance(
+              current,
+              b,
+              Date.parse(b.occurredAt),
+            );
+            if (
+              next.score.runs !== b.score.runs ||
+              next.score.legalBalls !== b.score.legalBalls ||
+              next.score.wickets !== b.score.wickets ||
+              b.innings !== next.innings ||
+              b.cycle !== next.cycle
+            ) {
+              started = false;
+              s.close();
+              return;
+            }
+            snapshot({
+              ...current,
+              ...next,
+              score: b.score,
+              recent: [...current.recent, b].slice(-18),
+              predictionTarget: eligible(next),
+            });
           }
           if (item.type === "state") {
             if (item.snapshot.lastSeq !== cursor) {
@@ -183,7 +216,37 @@ export function useLive() {
             rankingRevision++;
             rank(item.leaderboard);
           }
-          if (item.type === "commentary")
+          if (
+            item.type === "innings_summary" &&
+            current &&
+            item.cycle === current.summaryCycle &&
+            item.innings === current.summaryInnings
+          ) {
+            current = {
+              ...current,
+              summary: item.summary,
+              summaryAI: true,
+              summaryCycle: item.cycle,
+              summaryInnings: item.innings,
+            };
+            void saved(current).catch(() => {});
+            set(current);
+          }
+          if (item.type === "commentary") {
+            if (current)
+              current = {
+                ...current,
+                recent: current.recent.map((b) =>
+                  b.seq === item.ballSeq
+                    ? {
+                        ...b,
+                        commentary: item.commentary,
+                        source: item.source,
+                        provider: item.provider,
+                      }
+                    : b,
+                ),
+              };
             feed((old) =>
               old.map((x) =>
                 x.seq === item.ballSeq
@@ -196,6 +259,7 @@ export function useLive() {
                   : x,
               ),
             );
+          }
         };
         s.onclose = () => {
           if (ws === s) reconnect();

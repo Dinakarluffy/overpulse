@@ -3,7 +3,7 @@ import { History, jsonHistory } from "./store";
 import { advance, draw } from "./cricket";
 import type { Env } from "./index";
 import { Fans } from "./fans";
-import { Gemini, answer, sensitive, teamAnswer } from "./ai";
+import { Gemini, answer, sensitive, matchAnswer } from "./ai";
 import { Granite } from "./granite";
 import { authenticate, error } from "./auth";
 import { z } from "zod";
@@ -41,11 +41,29 @@ export class MatchRoom extends DurableObject<Env> {
       last &&
       (last.cycle === m.cycle ||
         (last.cycle === m.cycle - 1 && last.innings === 2 && m.innings === 1));
+    const completed = m.ended
+      ? m
+      : m.innings === 2
+        ? this.history.firstInnings
+        : this.history.previousMatch?.second;
+    const verified =
+      visible &&
+      last.cycle === completed?.cycle &&
+      last.innings === completed.innings;
     return {
       ...this.history.snapshot(),
-      summary: visible ? last.lines : undefined,
-      summaryCycle: visible ? last.cycle : undefined,
-      summaryInnings: visible ? last.innings : undefined,
+      summary: verified
+        ? last.lines
+        : completed
+          ? [
+              answer("score", completed),
+              answer("leader", completed),
+              answer("bestOver", completed),
+            ]
+          : undefined,
+      summaryAI: !!verified,
+      summaryCycle: completed?.cycle,
+      summaryInnings: completed?.innings,
       local: this.env.LOCAL_ONLY === "true",
       ai: this.ai.enabled,
       granite: this.granite.enabled,
@@ -133,7 +151,14 @@ export class MatchRoom extends DurableObject<Env> {
     });
     this.history.committed(match, ball);
     this.broadcast(ball);
-    this.broadcast({ type: "state", snapshot: this.snapshot() });
+    // Each ball carries the official score for a client-side consistency check.
+    // Refresh the full card at the start of each innings and every five overs.
+    if (
+      ball.seq === match.startSeq ||
+      match.ended ||
+      (complete && ball.over % 5 === 0)
+    )
+      this.broadcast({ type: "state", snapshot: this.snapshot() });
     if (complete || m.cycle !== match.cycle)
       this.broadcast({
         type: "leaderboard",
@@ -249,7 +274,15 @@ export class MatchRoom extends DurableObject<Env> {
       if (route !== "ask" && !user) return error(401, "Sign in to continue.");
       if (route === "predictions/me" && user)
         return Response.json({
-          predictions: this.fans.own(user.id, this.history.match.cycle),
+          predictions: this.fans.own(
+            user.id,
+            [
+              this.history.match,
+              this.history.firstInnings,
+              this.history.previousMatch?.first,
+              this.history.previousMatch?.second,
+            ].filter((m): m is Match => !!m),
+          ),
         });
       if (req.method !== "POST") return error(405, "POST required");
       if (route === "simulate") {
@@ -268,7 +301,12 @@ export class MatchRoom extends DurableObject<Env> {
         if (!this.fans.reserve("ask:" + ip, Date.now()))
           return error(429, "Try again in a few seconds.");
         const question = input.data.question;
-        const scoped = teamAnswer(question, m, this.history.firstInnings);
+        const scoped = matchAnswer(
+          question,
+          m,
+          this.history.firstInnings,
+          this.history.previousMatch,
+        );
         if (scoped !== undefined)
           return Response.json({ answer: scoped, asOf: m.lastSeq });
         const intent = await this.ai.intent(question);

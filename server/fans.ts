@@ -60,14 +60,36 @@ export class Fans {
         bucket,
       );
   }
-  own(id: string, cycle: number) {
+  own(id: string, cards: Match[]) {
+    const current = cards[0];
     return this.sql
-      .exec(
-        "SELECT cycle,innings,over,bucket,points FROM picks WHERE uid=? AND cycle>=? ORDER BY cycle DESC,innings DESC,over DESC LIMIT 45",
+      .exec<{
+        cycle: number;
+        innings: number;
+        over: number;
+        bucket: string;
+        points: number | null;
+      }>(
+        "SELECT cycle,innings,over,bucket,points FROM picks WHERE uid=? AND cycle>=? ORDER BY cycle DESC,innings DESC,over DESC LIMIT 81",
         id,
-        cycle,
+        current.cycle - 1,
       )
-      .toArray();
+      .toArray()
+      .map((pick) => {
+        const card = cards.find(
+          (m) => m.cycle === pick.cycle && m.innings === pick.innings,
+        );
+        const over = card?.overLog[pick.over - 1];
+        const closed =
+          pick.cycle < current.cycle ||
+          card?.ended ||
+          (pick.cycle === current.cycle && pick.innings < current.innings);
+        return {
+          ...pick,
+          runs: over?.legal === 6 ? over.runs : undefined,
+          voided: !!closed && pick.points === null,
+        };
+      });
   }
   ranks(cycle: number) {
     return this.sql

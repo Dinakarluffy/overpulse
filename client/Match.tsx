@@ -4,11 +4,22 @@ import {
   overs,
   facts,
   type Ball,
+  type Match,
+  resultLine,
+  lastFive,
   deliveryLabel,
   runRate,
 } from "../shared/cricket";
 import type { View } from "./live";
-import { Radio, Bell, BellRing, ArrowRight, Clock3 } from "lucide-react";
+import {
+  Radio,
+  Bell,
+  BellRing,
+  ArrowRight,
+  Clock3,
+  Trophy,
+  ChevronDown,
+} from "lucide-react";
 const mark = (b: Ball) =>
   b.wicket
     ? "W"
@@ -117,7 +128,7 @@ export function Hero({
         <div aria-live="polite" className="situation">
           <Radio size={17} />
           {m.ended
-            ? m.result
+            ? resultLine(m)
             : chase
               ? "Australia need " +
                 remaining +
@@ -147,7 +158,82 @@ export function Hero({
     </section>
   );
 }
-export function Tables({ m: live, full }: { m: View; full: boolean }) {
+export function PreviousMatch({ m }: { m: View }) {
+  const [expanded, toggle] = useState(false);
+  const previous = m.previousMatch;
+  if (!previous) return null;
+  const { first, second } = previous;
+  return (
+    <section className="previous">
+      <button
+        aria-expanded={expanded}
+        onClick={() => toggle(!expanded)}
+        aria-label="Previous match scorecard"
+      >
+        <Trophy size={18} />
+        <span>Previous match</span>
+        <strong>{resultLine(second)}</strong>
+        <ChevronDown size={17} />
+      </button>
+      {expanded && <Tables m={{ ...second, firstInnings: first }} full />}
+    </section>
+  );
+}
+
+function FormChart({ m }: { m: Match }) {
+  const list = lastFive(m);
+  if (!list.length) return null;
+  const count = Math.floor(m.score.legalBalls / 6);
+  const max = Math.max(1, ...list.map((o) => o.runs));
+  const runs = list.reduce((n, o) => n + o.runs, 0);
+  const wickets = list.reduce((n, o) => n + o.wickets, 0);
+  return (
+    <div className="form-chart">
+      <div className="line">
+        <b>
+          Last {list.length} {list.length === 1 ? "over" : "overs"}
+        </b>
+        <strong>
+          {runs} runs · {wickets} {wickets === 1 ? "wicket" : "wickets"}
+        </strong>
+      </div>
+      <div className="form-bars">
+        {list.map((o, i) => {
+          const over = count - list.length + 1 + i;
+          return (
+            <div
+              key={over}
+              aria-label={
+                "Over " +
+                over +
+                ", " +
+                o.runs +
+                " runs and " +
+                o.wickets +
+                " wickets"
+              }
+            >
+              <b>
+                {o.runs}
+                {o.wickets > 0 && <em> {o.wickets}W</em>}
+              </b>
+              <div style={{ height: Math.max(2, (32 * o.runs) / max) }} />
+              <span>Ov {over}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function Tables({
+  m: live,
+  full,
+}: {
+  m: Match & { firstInnings?: Match; recent?: Ball[] };
+  full: boolean;
+}) {
   const [firstCycle, selectFirst] = useState<number>();
   const first = full ? live.firstInnings : undefined;
   const m = first && firstCycle === live.cycle ? first : live;
@@ -243,11 +329,52 @@ export function Tables({ m: live, full }: { m: View; full: boolean }) {
           ))}
         </tbody>
       </table>
-      {full && (
-        <div className="cardfoot">
-          Extras <b>{m.extras}</b> · Partnership <b>{m.partnership}</b> · Dot
-          balls <b>{m.dots}</b>
+      {!full && m.overLog?.length > 0 && (
+        <div className="this-over">
+          <b>Over {m.overLog.length}</b>
+          <div>
+            {live.recent
+              ?.filter((b) => b.over === m.overLog.length)
+              .map((b) => (
+                <Dot key={b.seq} b={b} />
+              ))}
+          </div>
+          <strong>
+            {m.overLog.at(-1)?.runs}{" "}
+            {m.overLog.at(-1)?.runs === 1 ? "run" : "runs"}
+          </strong>
         </div>
+      )}
+      <div className="cardfoot">
+        Partnership{" "}
+        <b>
+          {m.partnership} ({m.partnershipBalls ?? 0})
+        </b>{" "}
+        · Extras <b>{m.extras}</b>
+        {full && (
+          <>
+            {" "}
+            · Dot balls <b>{m.dots}</b>
+          </>
+        )}
+      </div>
+      {full && m.overLog && (
+        <>
+          <FormChart m={m} />
+          <div className="wickets">
+            <b>Fall of wickets</b>
+            {!m.falls.length && <p>No wickets yet.</p>}
+            {m.falls.map((w, i) => (
+              <div key={w.name}>
+                <strong>
+                  {w.total}/{i + 1}
+                </strong>
+                <span>{w.name}</span>
+                <span>{w.over} ov</span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
     </section>
   );
@@ -261,6 +388,18 @@ export function Feed({
   expand: () => void;
   all: boolean;
 }) {
+  const [filter, choose] = useState("All");
+  const rows = all
+    ? history.filter(
+        (b) =>
+          filter === "All" ||
+          (filter === "Wickets"
+            ? b.wicket
+            : filter === "Fours"
+              ? b.batRuns === 4
+              : b.batRuns === 6),
+      )
+    : history.slice(-6);
   return (
     <section className={"panel feed " + (all ? "expanded" : "")}>
       <div className="line">
@@ -271,32 +410,43 @@ export function Feed({
           </button>
         )}
       </div>
+      {all && (
+        <div className="filters" role="group" aria-label="Commentary filters">
+          {["All", "Wickets", "Fours", "Sixes"].map((f) => (
+            <button
+              key={f}
+              aria-pressed={filter === f}
+              onClick={() => choose(f)}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      )}
+      {!!history.length && !rows.length && (
+        <p className="empty">No {filter.toLowerCase()} in this innings yet.</p>
+      )}
       {!history.length && (
         <p className="empty">Waiting for the opening delivery…</p>
       )}
-      {history
-        .slice(all ? 0 : -6)
-        .reverse()
-        .map((b) => (
-          <div key={b.seq} className="delivery">
-            <span className="over">{deliveryLabel(b)}</span>
-            <Dot b={b} />
-            <div>
-              <strong>
-                {b.bowler} to {b.batter}
-              </strong>{" "}
-              <span>{b.commentary || description(b)}</span>
-              {b.source === "fresh" && (
-                <small> · {b.provider ?? "Gemini"}</small>
-              )}
-              {b.source === "cached" && <small> · Reused AI line</small>}
-              {!b.commentary && <small> · Ball data</small>}
-            </div>
-            <span className="at">
-              {b.score.runs}/{b.score.wickets}
-            </span>
+      {rows.reverse().map((b) => (
+        <div key={b.seq} className="delivery">
+          <span className="over">{deliveryLabel(b)}</span>
+          <Dot b={b} />
+          <div>
+            <strong>
+              {b.bowler} to {b.batter}
+            </strong>{" "}
+            <span>{b.commentary || description(b)}</span>
+            {b.source === "fresh" && <small> · {b.provider ?? "Gemini"}</small>}
+            {b.source === "cached" && <small> · Reused AI line</small>}
+            {!b.commentary && <small> · Ball data</small>}
           </div>
-        ))}
+          <span className="at">
+            {b.score.runs}/{b.score.wickets}
+          </span>
+        </div>
+      ))}
     </section>
   );
 }

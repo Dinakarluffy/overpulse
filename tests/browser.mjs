@@ -112,6 +112,18 @@ try {
   await page.getByLabel("Password").fill(password);
   await button("Create account").click();
   await button(name).waitFor();
+  const sessionCookie = (await ctx.cookies()).find(
+    (c) => c.name === "overpulse_local" || c.name === "__Host-overpulse",
+  );
+  assert.ok(sessionCookie?.httpOnly && sessionCookie.sameSite === "Strict");
+  assert.equal(
+    await page.evaluate(() => document.cookie.includes("overpulse")),
+    false,
+  );
+  await page.reload();
+  await button(name).waitFor();
+  await page.locator(".live:not(.waiting)").waitFor();
+  console.log("PASS HttpOnly login survives refresh");
   await page.setViewportSize({ width: 320, height: 740 });
   await page.screenshot({ path: ".local/narrow.png" });
   assert.equal(
@@ -132,6 +144,10 @@ try {
     /^[a-f0-9-]{36}$/,
   );
   await button("Sign out").click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.reload();
+  assert.ok(!(await ctx.cookies()).some((c) => c.name === sessionCookie.name));
+  await page.locator(".live:not(.waiting)").waitFor();
   await button("Sign in").click();
   const signIn = page
     .getByRole("dialog")
@@ -149,6 +165,10 @@ try {
   await button("6–10").click();
   await button("Lock prediction").click();
   await button("Prediction locked").waitFor();
+  await page.locator(".pick-history summary").click();
+  await page.locator(".pick-entry").first().waitFor();
+  assert.match(await page.locator(".pick-entry").first().innerText(), /6–10/);
+  await page.locator(".pick-history summary").click();
   await button("Fan chat").click();
   const observer = await ctx.newPage();
   await observer.goto(base);
@@ -212,6 +232,7 @@ try {
   await page.locator(".score").first().waitFor();
   await ctx.setOffline(false);
   await page.locator(".live:not(.waiting)").waitFor();
+  await button(name).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "PASS OverPulse, 320–1360 px, typed teams, refusal, speech stub, local push notice, Escape, full scorecard and commentary, signup, wrong password and login, prediction, blocked and two-tab chat, rankings, offline reload, reconnect",

@@ -8,6 +8,21 @@ export function error(status: number, message: string) {
   return Response.json({ error: { message } }, { status });
 }
 const secret = (env: Env) => new TextEncoder().encode(env.JWT_SECRET);
+const cookieName = (req: Request) =>
+  new URL(req.url).protocol === "https:"
+    ? "__Host-overpulse"
+    : "overpulse_local";
+function sessionCookie(req: Request, token: string) {
+  const name = cookieName(req);
+  return (
+    name +
+    "=" +
+    token +
+    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+    (token ? 28800 : 0) +
+    (name.startsWith("__Host-") ? "; Secure" : "")
+  );
+}
 const credentials = z.object({
   email: z.string().trim().email().max(254).toLowerCase(),
   password: z
@@ -23,9 +38,21 @@ export async function authenticate(
   env: Env,
 ): Promise<User | null> {
   const header = req.headers.get("Authorization");
-  if (!header?.startsWith("Bearer ") || !env.JWT_SECRET) return null;
+  const prefix = cookieName(req) + "=";
+  const token =
+    header !== null
+      ? header.startsWith("Bearer ")
+        ? header.slice(7)
+        : undefined
+      : req.headers
+          .get("Cookie")
+          ?.split(";")
+          .map((x) => x.trim())
+          .find((x) => x.startsWith(prefix))
+          ?.slice(prefix.length);
+  if (!token || !env.JWT_SECRET) return null;
   try {
-    const { payload } = await jwtVerify(header.slice(7), secret(env), {
+    const { payload } = await jwtVerify(token, secret(env), {
       issuer: "krikbuzz",
       audience: "match",
       algorithms: ["HS256"],
@@ -53,6 +80,11 @@ export class Identity extends DurableObject<Env> {
     if (!this.env.JWT_SECRET || this.env.JWT_SECRET.length < 32)
       return error(503, "Server signing key unavailable");
     const path = new URL(req.url).pathname;
+    if (path === "/api/auth/logout" && req.method === "POST")
+      return Response.json(
+        { ok: true },
+        { headers: { "Set-Cookie": sessionCookie(req, "") } },
+      );
     if (path === "/api/auth/me")
       return Response.json({ user: await authenticate(req, this.env) });
     if (
@@ -103,6 +135,12 @@ export class Identity extends DurableObject<Env> {
       .setAudience("match")
       .setExpirationTime("8h")
       .sign(secret(this.env));
-    return Response.json({ user, token }, { status: create ? 201 : 200 });
+    return Response.json(
+      { user, token },
+      {
+        status: create ? 201 : 200,
+        headers: { "Set-Cookie": sessionCookie(req, token) },
+      },
+    );
   }
 }

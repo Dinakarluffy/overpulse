@@ -1,4 +1,11 @@
-import { type Ball, type Match, runRate } from "../shared/cricket";
+import {
+  type Ball,
+  type Match,
+  type FinishedMatch,
+  runRate,
+  lastFive,
+  resultLine,
+} from "../shared/cricket";
 import type { Line } from "../shared/api";
 import { z } from "zod";
 import type { Env } from "./index";
@@ -166,6 +173,135 @@ export function teamAnswer(input: string, current: Match, first?: Match) {
 }
 const quantity = (value: number, unit: string) =>
   value + " " + unit + (value === 1 ? "" : "s");
+// Only named facts can bypass the intent classifier. Always compute from the
+// current scorebooks; a cached text answer would be stale on the next ball.
+export function matchAnswer(
+  input: string,
+  m: Match,
+  first?: Match,
+  previous?: FinishedMatch,
+) {
+  const q = normalizeQuestion(input);
+  if (
+    /^(who won (the )?(last|previous) match|(last|previous) match result)$/.test(
+      q,
+    )
+  )
+    return previous && previous.second.cycle === m.cycle - 1
+      ? "Previous match · " + resultLine(previous.second) + "."
+      : "No previous match is recorded yet.";
+  const cards = m.innings === 2 && first?.cycle === m.cycle ? [first, m] : [m];
+  const batters = cards.flatMap((x) => x.batters);
+  if (
+    /^(who scored (the )?most runs|who (is|was) (the )?top scorer|top scorer) (in|of) (this|the) match$/.test(
+      q,
+    ) ||
+    /^(who (has )?hit (the )?most sixes|most sixes)( (in|of) (this|the) match)?$/.test(
+      q,
+    )
+  ) {
+    if (m.innings === 2 && cards.length !== 2) return refusal;
+    const metric = q.includes("sixes") ? "sixes" : "runs";
+    const top = Math.max(...batters.map((p) => p[metric]));
+    if (!top)
+      return metric === "runs" ? "No batter has scored yet." : "No sixes yet.";
+    const who = batters
+      .filter((p) => p[metric] === top)
+      .map((p) => p.name)
+      .join(" and ");
+    return (
+      who +
+      " — " +
+      top +
+      " " +
+      (top === 1 ? (metric === "sixes" ? "six" : "run") : metric) +
+      ", most in this match."
+    );
+  }
+  if (
+    /^(which bowler has (the )?|who has (the )?)?best economy( rate)?( in (this|the) match)?$/.test(
+      q,
+    )
+  ) {
+    if (m.innings === 2 && cards.length !== 2) return refusal;
+    const bowlers = cards.flatMap((x) => x.bowlers).filter((p) => p.balls);
+    if (!bowlers.length) return "No legal balls yet.";
+    const best = Math.min(...bowlers.map((p) => p.runs / p.balls));
+    const tied = bowlers.filter((p) => p.runs / p.balls === best);
+    return (
+      tied.map((p) => p.name).join(" and ") +
+      " — " +
+      runRate(tied[0].runs, tied[0].balls).toFixed(2) +
+      " runs per over, lowest in this match."
+    );
+  }
+  if (
+    /^(how many runs (were scored )?(in )?(the )?)?(last|previous) (5|five) overs$/.test(
+      q,
+    )
+  ) {
+    const list = lastFive(m);
+    if (!list.length) return "No completed over yet.";
+    return (
+      "Last " +
+      quantity(list.length, "complete over") +
+      " · " +
+      quantity(
+        list.reduce((n, o) => n + o.runs, 0),
+        "run",
+      ) +
+      " and " +
+      quantity(
+        list.reduce((n, o) => n + o.wickets, 0),
+        "wicket",
+      ) +
+      "."
+    );
+  }
+  if (/^what happened (in|during) (the )?(previous|last) over$/.test(q)) {
+    const n = Math.floor(m.score.legalBalls / 6);
+    const o = m.overLog[n - 1];
+    return o
+      ? "Over " +
+          n +
+          " · " +
+          quantity(o.runs, "run") +
+          " and " +
+          quantity(o.wickets, "wicket") +
+          "."
+      : "No completed over yet.";
+  }
+  if (
+    /^how many runs (does|do) (australia|aus|they) need (from|in|per) (each )?(remaining )?over$/.test(
+      q,
+    )
+  )
+    return answer("required", m);
+  const boundaries = q.match(/^how many boundaries (has|did) (.+) hit$/);
+  if (boundaries) {
+    const name = boundaries[2].replace(/\./g, "");
+    const p = /^(this (batsman|batter)|the striker)$/.test(name)
+      ? m.ended
+        ? undefined
+        : m.batters[m.striker]
+      : batters.find((b) => b.name.toLowerCase().replace(/\./g, "") === name);
+    if (!p) return refusal;
+    const total = p.fours + p.sixes;
+    return (
+      p.name +
+      " · " +
+      total +
+      (total === 1 ? " boundary" : " boundaries") +
+      " (" +
+      quantity(p.fours, "four") +
+      ", " +
+      p.sixes +
+      (p.sixes === 1 ? " six" : " sixes") +
+      ")."
+    );
+  }
+  return teamAnswer(input, m, first);
+}
 export function answer(key: Intent, m: Match, b?: Ball) {
   const s = m.score;
   switch (key) {
@@ -301,7 +437,11 @@ export function answer(key: Intent, m: Match, b?: Ball) {
     case "partnership":
       return m.ended
         ? m.result
-        : "The current partnership is " + quantity(m.partnership, "run") + ".";
+        : "The current partnership is " +
+            quantity(m.partnership, "run") +
+            " from " +
+            quantity(m.partnershipBalls, "legal ball") +
+            ".";
     case "extras":
       return quantity(m.extras, "extra") + " in this innings.";
     case "bestOver":
@@ -427,6 +567,7 @@ export class Gemini {
   private window: number[] = [];
   private cooldownUntil = 0;
   private approved = new Map<string, string>();
+  private intents = new Map<string, Intent>();
   private async generate<T>(
     task: string,
     data: unknown,
@@ -544,6 +685,9 @@ export class Gemini {
       return "unsupported";
     const known = localIntent(question);
     if (known !== "unsupported") return known;
+    const key = normalizeQuestion(question);
+    const cached = this.intents.get(key);
+    if (cached) return cached;
     const ai = await this.generate(
       "Classify the question about this match. Use leader for the highest individual run total, scoring rankings or leading run getter, even if the question says currently. Use batting ONLY to identify the two players at the crease. Use score for the team total, bowler for most wickets, currentBowler for the player delivering the ball and teams for the fixture. Use unsupported for unrelated, ambiguous, hypothetical, historical or named player questions. Return a JSON object with one intent.",
       question,
@@ -555,6 +699,11 @@ export class Gemini {
         required: ["intent"],
       },
     );
+    if (ai && ai.intent !== "unsupported") {
+      if (this.intents.size >= 128)
+        this.intents.delete(this.intents.keys().next().value!);
+      this.intents.set(key, ai.intent);
+    }
     return ai?.intent ?? "unsupported";
   }
   async lines(balls: Ball[]): Promise<Line[]> {

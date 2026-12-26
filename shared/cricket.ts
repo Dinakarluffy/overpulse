@@ -61,6 +61,8 @@ export type Ball = Outcome & {
 export type Target = { cycle: number; innings: number; over: number };
 export const buckets = ["0-5", "6-10", "11+"] as const;
 export type Bucket = (typeof buckets)[number];
+export type Over = { runs: number; wickets: number; legal: number };
+export type Fall = { name: string; total: number; over: string };
 export const overs = (n: number) => Math.floor(n / 6) + "." + (n % 6);
 // Round in hundredths before converting to a decimal (133 off 80 is 9.975).
 export const runRate = (runs: number, balls: number) =>
@@ -100,6 +102,9 @@ export function initial(cycle = 1, innings = 1, lastSeq = 0, target = 0) {
     lastOverRuns: 0,
     extras: 0,
     partnership: 0,
+    overLog: [] as Over[],
+    falls: [] as Fall[],
+    partnershipBalls: 0,
     bestOver: { over: 0, runs: 0 },
     dots: 0,
     freeHit: false,
@@ -109,14 +114,44 @@ export function initial(cycle = 1, innings = 1, lastSeq = 0, target = 0) {
   };
 }
 export type Match = ReturnType<typeof initial>;
+export type FinishedMatch = { first: Match; second: Match };
 export type Snapshot = Match & {
   firstInnings?: Match;
+  previousMatch?: FinishedMatch;
   recent: Ball[];
   predictionTarget: Target | null;
   summary?: string[];
+  summaryAI?: boolean;
   summaryCycle?: number;
   summaryInnings?: number;
 };
+export function resultLine(m: Match) {
+  if (!m.ended || !m.target) return m.result;
+  const margin = m.target - 1 - m.score.runs;
+  if (!margin) return "Match tied";
+  const wickets = 10 - m.score.wickets;
+  return margin > 0
+    ? "India win by " + margin + (margin === 1 ? " run" : " runs")
+    : "Australia win by " + wickets + (wickets === 1 ? " wicket" : " wickets");
+}
+export function lastFive(m: Match) {
+  return m.overLog.filter((o) => o.legal === 6).slice(-5);
+}
+// Also used to fill stats missing from old SQLite checkpoints.
+export function recordBall(m: Match, b: Ball) {
+  const o = (m.overLog[b.over - 1] ??= { runs: 0, wickets: 0, legal: 0 });
+  o.runs += b.batRuns + b.extras;
+  o.legal += Number(b.legal);
+  if (b.wicket) {
+    o.wickets++;
+    m.falls.push({
+      name: b.batter,
+      total: b.score.runs,
+      over: deliveryLabel(b),
+    });
+    m.partnershipBalls = 0;
+  } else m.partnershipBalls += Number(b.legal);
+}
 export function nextInnings(m: Match) {
   return m.innings === 1
     ? initial(m.cycle, 2, m.lastSeq, m.score.runs + 1)

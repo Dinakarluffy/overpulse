@@ -22,6 +22,13 @@ const response = (value: unknown) =>
     candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }],
   });
 afterEach(() => vi.unstubAllGlobals());
+it("caches a verified intent, never a score", async () => {
+  const { provider, ai } = setup();
+  provider.mockResolvedValueOnce(response({ intent: "leader" }));
+  expect(await ai.intent("Who scored most?")).toBe("leader");
+  expect(await ai.intent("who scored most")).toBe("leader");
+  expect(provider).toHaveBeenCalledTimes(1);
+});
 it("preserves Gemini capacity for paraphrases and moderation", async () => {
   const { provider, ai } = setup();
   expect(await ai.intent("Who is the top scorer?")).toBe("leader");

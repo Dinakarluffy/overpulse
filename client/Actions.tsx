@@ -20,7 +20,7 @@ import {
 import { api, path, type View } from "./live";
 import { buckets, type Bucket } from "../shared/cricket";
 import type { User, Message, Rank, Pick } from "../shared/api";
-export type Session = { token: string; user: User };
+export type Session = { user: User };
 type Props = { session?: Session; login: () => void; offline: boolean };
 export const failure = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong. Please retry.";
@@ -152,30 +152,35 @@ export function Predict({
       p.innings === target?.innings &&
       p.cycle === target?.cycle,
   );
-  const last = picks.find((p) => p.points !== null);
+  const last = picks.find((p) => p.cycle === m.cycle && p.points !== null);
+  const [refresh, resync] = useState(0);
   useEffect(() => {
     select(undefined);
     fail("");
   }, [id]);
   useEffect(() => {
     let active = true;
-    if (session)
-      api<{ predictions: Pick[] }>(
-        path + "/predictions/me",
-        undefined,
-        session.token,
-      )
+    if (session && !offline)
+      api<{ predictions: Pick[] }>(path + "/predictions/me")
         .then((r) => {
           if (active) set(r.predictions);
         })
         .catch((e) => {
           if (active) fail(failure(e));
         });
-    else set([]);
+    else if (!session) set([]);
     return () => {
       active = false;
     };
-  }, [session, id, m.score.overs.endsWith(".0"), offline]);
+  }, [
+    session,
+    m.cycle,
+    m.innings,
+    m.ended,
+    Math.floor(m.score.legalBalls / 6),
+    offline,
+    refresh,
+  ]);
   async function submit() {
     if (!session) return login();
     if (!choice || !target) return;
@@ -184,13 +189,21 @@ export function Predict({
       const { prediction } = await api<{ prediction: Pick }>(
         path + "/predictions",
         { ...target, bucket: choice },
-        session.token,
       );
-      set((old) => [prediction, ...old]);
+      set((old) => [
+        prediction,
+        ...old.filter(
+          (p) =>
+            p.cycle !== prediction.cycle ||
+            p.innings !== prediction.innings ||
+            p.over !== prediction.over,
+        ),
+      ]);
       fail("");
     } catch (e) {
       fail(failure(e));
     } finally {
+      resync((n) => n + 1);
       pending(false);
     }
   }
@@ -274,6 +287,44 @@ export function Predict({
           </>
         )}
       </div>
+      {session && (
+        <details className="pick-history">
+          <summary>My predictions ({picks.length})</summary>
+          {!picks.length && (
+            <p>Your picks will appear here after you lock one.</p>
+          )}
+          <div>
+            {picks.map((p) => (
+              <div
+                className="pick-entry"
+                key={[p.cycle, p.innings, p.over].join("-")}
+              >
+                <span>
+                  <b>
+                    {p.innings === 1 ? "IND" : "AUS"} · Over {p.over}
+                  </b>{" "}
+                  <small>Match {p.cycle}</small>
+                </span>
+                <strong>
+                  {p.voided
+                    ? "Void"
+                    : p.points === null
+                      ? "Locked"
+                      : "+" + p.points + " pts"}
+                </strong>
+                <span>
+                  Pick {p.bucket.replace("-", "–")}
+                  {p.runs !== undefined
+                    ? " · Actual " + p.runs
+                    : p.voided
+                      ? " · Over incomplete"
+                      : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </section>
   );
 }
@@ -422,7 +473,7 @@ export function Chat({
     if (!session) return login();
     pending(true);
     try {
-      await api(path + "/chat", { text }, session.token);
+      await api(path + "/chat", { text });
       edit("");
       fail("");
       follow.current = true;

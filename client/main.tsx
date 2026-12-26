@@ -18,12 +18,47 @@ import {
   type Session,
   failure,
 } from "./Actions";
-import { Tables, Feed, Hero, Stale } from "./Match";
+import { Tables, Feed, Hero, Stale, PreviousMatch } from "./Match";
+import type { User } from "../shared/api";
 import "./style.css";
 function App() {
   const { match: m, status, messages, ranks, history, retry } = useLive();
   const [tab, setTab] = useState("Overview");
   const [session, sign] = useState<Session>();
+  const [logoutError, setLogoutError] = useState("");
+  useEffect(() => {
+    let active = true;
+    async function restore() {
+      if (!navigator.onLine) return;
+      try {
+        const { user } = await api<{ user: User | null }>("/api/auth/me");
+        if (active)
+          sign((old) =>
+            old?.user.id === user?.id ? old : user ? { user } : undefined,
+          );
+      } catch {
+        /* Preserve the existing session through a network interruption. */
+      }
+    }
+    void restore();
+    window.addEventListener("online", restore);
+    window.addEventListener("focus", restore);
+    return () => {
+      active = false;
+      window.removeEventListener("online", restore);
+      window.removeEventListener("focus", restore);
+    };
+  }, [session?.user.id]);
+  async function logout() {
+    try {
+      await api("/api/auth/logout", {});
+      setLogoutError("");
+      sign(undefined);
+      open("");
+    } catch {
+      setLogoutError("Could not sign out. Check your connection and retry.");
+    }
+  }
   const [dialog, open] = useState("");
   const [alertOn, enable] = useState(false);
   const [note, notify] = useState("");
@@ -62,11 +97,7 @@ function App() {
       const reg = await navigator.serviceWorker.ready;
       const prev = await reg.pushManager.getSubscription();
       if (prev) {
-        await api(
-          path + "/push",
-          { ...prev.toJSON(), remove: true },
-          session.token,
-        );
+        await api(path + "/push", { ...prev.toJSON(), remove: true });
         await prev.unsubscribe();
         enable(false);
         return;
@@ -78,7 +109,7 @@ function App() {
         applicationServerKey: key,
       });
       try {
-        await api(path + "/push", sub.toJSON(), session.token);
+        await api(path + "/push", sub.toJSON());
         enable(true);
       } catch (e) {
         await sub.unsubscribe();
@@ -144,6 +175,7 @@ function App() {
           <>
             {offline && <Stale m={m} retry={retry} />}
             <Hero m={m} status={status} notify={alerts} on={alertOn} />
+            <PreviousMatch key={m.cycle} m={m} />
             <div className="grid">
               <div className="column">
                 <div className="tabs">
@@ -166,13 +198,18 @@ function App() {
                 {tab === "Leaderboard" && (
                   <Rankings ranks={ranks} id={session?.user.id} />
                 )}
-                {m.summary && m.summaryCycle && (
-                  <article className="panel">
+                {m.summary && m.summaryCycle && tab !== "Commentary" && (
+                  <article className="panel highlights">
                     <h2>
                       {m.summaryCycle !== m.cycle ? "Previous match · " : ""}
                       {m.summaryInnings === 1 ? "India" : "Australia"}{" "}
                       highlights
                     </h2>
+                    <small>
+                      {m.summaryAI
+                        ? "Gemini · Verified match facts"
+                        : "From the scorecard"}
+                    </small>
                     {m.summary.map((s) => (
                       <p key={s}>{s}</p>
                     ))}
@@ -180,6 +217,7 @@ function App() {
                 )}
                 {tab !== "Scorecard" && (
                   <Feed
+                    key={m.startSeq}
                     history={history}
                     all={tab === "Commentary"}
                     expand={() => setTab("Commentary")}
@@ -229,20 +267,19 @@ function App() {
                 <summary>Account ID</summary>
                 <code>{session.user.id}</code>
               </details>
-              <button
-                className="primary"
-                onClick={() => {
-                  sign(undefined);
-                  open("");
-                }}
-              >
+              {logoutError && (
+                <p className="error" role="alert">
+                  {logoutError}
+                </p>
+              )}
+              <button className="primary" onClick={logout}>
                 Sign out
               </button>
             </>
           ) : (
             <Auth
               done={(s) => {
-                sign(s);
+                sign({ user: s.user });
                 open("");
               }}
             />

@@ -183,6 +183,11 @@ try {
   ]);
   assert.match(await text(".score"), /10\/0\s*1\.0 ov/);
   await ask("Last over", /10 runs/);
+  await button("Fours").click();
+  assert.equal(await page.locator(".delivery").count(), 1);
+  await button("Sixes").click();
+  await page.getByText("No sixes in this innings yet.").waitFor();
+  await button("All").click();
   await request(game + "/predictions", { innings: 1, over: 2, bucket: "0-5" });
   await page.locator(".feed").screenshot({ path: ".local/over-review.png" });
   console.log(
@@ -190,6 +195,12 @@ try {
   );
   const first = await play(10);
   assert.equal(first.score.wickets, 10);
+  await button("Wickets").click();
+  assert.equal(await page.locator(".delivery").count(), 10);
+  await button("All").click();
+  const mine = (await request(game + "/predictions/me")).predictions[0];
+  assert.equal(mine.runs, 0);
+  assert.equal(mine.points, 10);
   assert.match(await text(".situation"), /Target 11/);
   // A slow first-innings history response lands after the chase is already live.
   const history = await delayResponse("**/balls?since=*");
@@ -213,6 +224,10 @@ try {
   await button("India 10/10").click();
   assert.equal(await page.locator(".tables small").count(), 10);
   assert.match(await text(".cardfoot"), /Extras 5/);
+  assert.equal(await page.locator(".wickets>div").count(), 10);
+  assert.equal(await page.locator(".form-bars>div").count(), 2);
+  assert.equal(await page.locator(".highlights p").count(), 3);
+  await page.locator(".tables").screenshot({ path: ".local/new-stats.png" });
   assert.equal(await page.locator(".strike").count(), 0);
   await play(1);
   assert.equal(
@@ -253,6 +268,12 @@ try {
   const next = await play(1);
   assert.equal(next.cycle, 2);
   assert.equal(next.firstInnings, undefined);
+  assert.equal(next.previousMatch.second.score.runs, 11);
+  assert.match(await text(".previous"), /Australia win by 10 wickets/);
+  await button("Previous match scorecard").click();
+  await page.locator(".previous .innings button").first().click();
+  assert.equal(await page.locator(".previous .wickets>div").count(), 10);
+  await button("Previous match scorecard").click();
   assert.equal(await page.locator(".innings").count(), 0);
   assert.match(await text(".score"), /1\/0\s*0\.1 ov/);
   await board.deliver();
@@ -263,6 +284,15 @@ try {
     "PASS late rankings from the previous match cannot overwrite the new leaderboard",
   );
   assert.deepEqual(errors, []);
+  await page.goto("about:blank");
+  await mf.setOptions(config());
+  await ready();
+  assert.match(await text(".previous"), /Australia win by 10 wickets/);
+  await page.setViewportSize({ width: 360, height: 840 });
+  await page.screenshot({ path: ".local/new-home.png", fullPage: true });
+  console.log(
+    "PASS filters, over chart, fall of wickets, prediction totals, archive after restart",
+  );
   console.log(
     "PASS ten wickets, chase, both cards, reload, target, refusal, victory on a no-ball and clean next match",
   );
