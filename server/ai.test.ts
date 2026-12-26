@@ -1,8 +1,61 @@
 import { expect, it } from "vitest";
-import { answer, localIntent, abusive, validateLine, refusal } from "./ai";
+import {
+  answer,
+  localIntent,
+  abusive,
+  validateLine,
+  refusal,
+  teamAnswer,
+} from "./ai";
 import { advance, draw } from "./cricket";
 import { initial } from "../shared/cricket";
 const { match, ball } = advance(initial(), draw(false, 0.98), 1000);
+const india = { ...match, ended: true };
+const australia = advance(
+  initial(1, 2, india.lastSeq, 7),
+  draw(false, 0.5),
+  2000,
+).match;
+it.each([
+  "What was India's score?",
+  "How much did India score?",
+  "What was the first innings score?",
+  "1st innings total",
+  "What is the score of IND?",
+])("keeps the first innings for %s during a chase", (q) => {
+  expect(teamAnswer(q, australia, india)).toBe(
+    "India finished on 6/0 after 0.1 overs.",
+  );
+});
+it("keeps both teams and their leaders distinct", () => {
+  expect(teamAnswer("What is Australia’s score?", australia, india)).toContain(
+    "Australia are 1/0",
+  );
+  expect(teamAnswer("Who was India's top scorer?", australia, india)).toContain(
+    "A. Rao — 6 runs",
+  );
+  expect(teamAnswer("Top scorer for AUS", australia, india)).toContain(
+    "J. Finch — 1 run",
+  );
+  expect(
+    teamAnswer("How many runs does Australia need to win?", australia, india),
+  ).toContain("6 needed from 119 balls");
+  expect(teamAnswer("Australia score?", india)).toContain("not batted");
+  expect(teamAnswer("Current score?", australia, india)).toBeUndefined();
+});
+it("never substitutes the chase or an unrelated cycle for missing first innings data", () => {
+  expect(teamAnswer("India score?", australia)).toBe(refusal);
+  expect(teamAnswer("India score?", { ...australia, cycle: 2 }, india)).toBe(
+    refusal,
+  );
+  expect(
+    teamAnswer("What was India's score yesterday?", australia, india),
+  ).toBe(refusal);
+  expect(teamAnswer("What will India score?", australia, india)).toBe(refusal);
+  expect(
+    teamAnswer("What was India's score against England?", australia, india),
+  ).toBe(refusal);
+});
 it("tracks strike and this over across extras and an over boundary", () => {
   const over = localIntent("How many runs this over?");
   const strike = localIntent("Who's on strike?");

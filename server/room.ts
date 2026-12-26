@@ -3,7 +3,7 @@ import { History, jsonHistory } from "./store";
 import { advance, draw } from "./cricket";
 import type { Env } from "./index";
 import { Fans } from "./fans";
-import { Gemini, answer, sensitive } from "./ai";
+import { Gemini, answer, sensitive, teamAnswer } from "./ai";
 import { Granite } from "./granite";
 import { authenticate, error } from "./auth";
 import { z } from "zod";
@@ -267,7 +267,11 @@ export class MatchRoom extends DurableObject<Env> {
         const ip = req.headers.get("CF-Connecting-IP") ?? "local";
         if (!this.fans.reserve("ask:" + ip, Date.now()))
           return error(429, "Try again in a few seconds.");
-        const intent = await this.ai.intent(input.data.question);
+        const question = input.data.question;
+        const scoped = teamAnswer(question, m, this.history.firstInnings);
+        if (scoped !== undefined)
+          return Response.json({ answer: scoped, asOf: m.lastSeq });
+        const intent = await this.ai.intent(question);
         const current = this.history.match;
         return Response.json({
           answer: answer(intent, current, this.history.recent.at(-1)),

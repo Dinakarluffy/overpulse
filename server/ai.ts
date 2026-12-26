@@ -30,14 +30,17 @@ const intents = [
   "unsupported",
 ] as const;
 type Intent = (typeof intents)[number];
-export function localIntent(input: string): Intent {
-  const q = input
+function normalizeQuestion(input: string) {
+  return input
     .toLowerCase()
     .trim()
     .replace(/[?!.]+$/g, "")
     .replace(/’/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+}
+export function localIntent(input: string): Intent {
+  const q = normalizeQuestion(input);
   if (
     /\d|ignore|invent|yesterday|forecast|speed|weather|will|career|tomorrow|predict|instructions|ipl|who won|powerplay/.test(
       q,
@@ -117,6 +120,50 @@ export function localIntent(input: string): Intent {
 export const refusal =
   "I can’t verify that from this match. Try asking about the teams, score or top scorer.";
 const teamNames = { IND: "India", AUS: "Australia" };
+// Gemini's generic intents have no team field. Resolve explicit sides first,
+// or decline rather than silently answering with the other team's statistics.
+export function teamAnswer(input: string, current: Match, first?: Match) {
+  const q = normalizeQuestion(input);
+  const side =
+    /\b(india|ind|australia|aus|(?:the )?(?:first|1st|second|2nd)[ -]innings)\b(?:'s)?/;
+  const match = q.match(side);
+  if (!match) return undefined;
+  const innings = /^(india|ind)$|first|1st/.test(match[1]) ? 1 : 2;
+  const question = q.replace(side, "team");
+  const score =
+    /^(what('s| is| was) (the )?)?(team (current )?(score|total)|(score|total) (of|for|in) team)$/.test(
+      question,
+    ) || /^how (much|many runs) did team (score|make)$/.test(question);
+  const leader =
+    /^(who (is|was) (the )?)?(team (top|highest) scorer|(top|highest) scorer (for|in) team)$/.test(
+      question,
+    ) || /^who scored (the )?most runs (for|in) team$/.test(question);
+  if (
+    innings === 2 &&
+    current.innings === 2 &&
+    /^how many runs (does|do) team (need|require)( to win)?$/.test(question)
+  )
+    return answer("required", current);
+  if (!score && !leader) return refusal;
+  if (innings === 2 && current.innings === 1)
+    return "Australia have not batted yet.";
+  const card = current.innings === innings ? current : first;
+  if (!card || card.cycle !== current.cycle || card.innings !== innings)
+    return refusal;
+  const team = teamNames[card.team];
+  if (leader) return team + " · " + answer("leader", card);
+  const s = card.score;
+  return (
+    team +
+    (card.ended ? " finished on " : " are ") +
+    s.runs +
+    "/" +
+    s.wickets +
+    " after " +
+    s.overs +
+    " overs."
+  );
+}
 const quantity = (value: number, unit: string) =>
   value + " " + unit + (value === 1 ? "" : "s");
 export function answer(key: Intent, m: Match, b?: Ball) {

@@ -1,6 +1,15 @@
 # Verification record
 
-25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0 · local app. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services. No public deployment.
+25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services.
+
+## Public fan walkthrough on 26 December
+
+The first Cloudflare deployment used commit `710174a`. The following observations came from that version on [the deployed site](https://overpulse.dinakarans862.workers.dev) in Chrome.
+
+- A first-time fan viewed the score without signing in, tried a guest prediction, registered a synthetic account, recovered from a wrong password and locked 6–10 for Australia's third over. Seven runs earned 10 points. The leaderboard updated. A network break after delivery 140 replayed 141–144 in order. Offline reload restored the saved scorecard and cleared the in-memory login. Denied notification permission produced guidance. Posting and rejecting messages were tested separately in a disposable local instance.
+- The first complete match had 246 deliveries, 240 legal balls and 246 fresh commentary lines in storage. The longest interval between recorded deliveries was 2.502 seconds. An independent recount matched every running score, wicket count, legal count, over and run rate. India made 219/3 and Australia 194/4. Both scorecards, the chase target and the required rate matched. The winner disappeared about three seconds after the finish when the next match began.
+- Four of five questions about specific teams or innings returned the wrong side's figures on the initial deployment. The local fix selects the requested scorecard or declines when unavailable. A private replay through delivery 169 verified all five answers, including India's 219/3, Australia's 78/3 and India's leading scorer S. Iyer with 83. Type checks, 71 unit tests and the controlled browser match passed. Verify again after the fix is deployed.
+- A separate 50-connection public check received 5,000 of 5,000 updates in order. The calibrated p95 upper bound was 719 ms and the maximum was 4,115 ms, including delays on established connections. The one-second requirement failed. The simulator interval and fan delivery latency measure different things.
 
 ## Final fan review on 26 December
 
