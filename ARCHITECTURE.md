@@ -17,7 +17,7 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 | M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The deployed binding supplied 246 fresh lines in the first public match. Wording can repeat. Full-day coverage remains unverified. |
 | M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
 | G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
-| Bonus | Offline reload passed. Simulated speech filled an editable question. With the match tab closed, Chrome's installed service worker handled test and wicket events. A private receiver captured signed, encrypted requests. | Real microphone recognition, installation and delivery from a public push provider to a device notification tray |
+| Bonus | Offline reload passed. The project owner confirmed a spoken question received a correct answer and a wicket alert reached a phone. The isolated browser test covered the closed match tab. | Wider device and installation coverage |
 
 ### Live verification targets
 
@@ -147,6 +147,18 @@ Use TLS, input size limits, parameterized queries and escaped text. Enforce allo
 
 ## M2 · Simulator and scoring
 
+The fast demo preserves the brief's three-second maximum gap as a design target, including changes of innings. Normal play uses a 2.5-second interval. The screen shows the last completed over, alongside the phase of the next delivery. The target recap shows India's final score, leading batter, best bowling figures and the starting required rate. The live chase rate updates separately. Results and target cards stay through the next five deliveries or 15 seconds of match time, whichever comes first. They can be dismissed immediately. No imaginary break, fake deliveries or waits are inserted.
+
+The [simulator](server/cricket.ts) uses a single random draw per delivery with the following probabilities. These are design choices for the demo. Neither the final total nor the winner is predetermined.
+
+| Phase | Overs | Four | Six |
+|---|---|---:|---:|
+| Powerplay | 1–6 | 13% | 5% |
+| Middle overs | 7–15 | 10% | 3% |
+| Death overs | 16–20 | 15% | 6% |
+
+Only legal balls advance the phase. A new innings resets it. Wickets, extras and free-hit handling use the same rules across all phases. Existing stored deliveries retain their original outcomes.
+
 1. Seed `demo` and start its first alarm during deployment through a private initialization step. Verify it runs before sharing the link. A free minute-level scheduled check can re-arm a missing alarm after a failure. Include its requests in monitoring. It cannot provide three-second timing by itself.
 2. Use [Durable Object alarms](https://developers.cloudflare.com/durable-objects/api/alarms/) to target one committed delivery every 2.5 seconds without spectators. Only one alarm is scheduled at a time. On each handler, check the durable next due time, then schedule the successor. Make retries idempotent. Never overwrite a valid schedule in the constructor. Admin simulation uses the same writer and reschedules the next tick.
 3. In a short [SQLite storage transaction](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/), recheck the cursor, apply the pure cricket reducer, append `lastSeq + 1` with its checkpoint and settle pending predictions if the over closes. No network calls or arbitrary awaits inside this critical section. Do not advance the in-memory state on rollback.
@@ -170,6 +182,8 @@ The server publishes each committed ball immediately. The React client applies t
 
 The current checkpoint contains over totals, partnership balls and fall of wickets. A single `previous_match` row stores the last completed pair of scorecards. Upgrades reconstruct missing statistics from the original events. The previous result remains visible through the next match. These cards are included in public offline snapshots.
 
+Fans who join at the same score share a serialized state frame. A new delivery, a commentary change on the current card or new highlights invalidate it. For a short gap, the server can return the exact suffix of its committed recent deliveries. Older requests and gaps spanning innings still read the ordered SQLite log. The browser bundles the small stylesheet with the app to keep the scorecard readable even if a separate CSS request would fail.
+
 ```mermaid
 sequenceDiagram
     participant F as Fan
@@ -190,7 +204,7 @@ sequenceDiagram
 
 - **First visit.** Obtain a snapshot and open the socket with its `lastSeq`. A ball committed between these operations belongs to replay. A client explicitly requesting zero receives the full history.
 - **Replay.** Register the socket in a replay set before the first read. Read ordered batches of at most 64 balls and yield for 25 ms between batches. The durable log also holds balls committed during replay. Once caught up, send the state and remove the socket from the set without yielding. A failed send or gap closes the connection for another replay.
-- **Client recovery.** A visible tab checks `/balls?since=` once after 2.95 s of silence against a 2.5 s cadence. It applies only contiguous, verified deliveries from the same innings. A late duplicate is ignored. A gap, change of innings during recovery, or socket silence beyond 5.3 s triggers reconnect with backoff and jitter. This protects the displayed score. It cannot guarantee a one-second WebSocket arrival.
+- **Client recovery.** A visible tab normally checks `/balls?since=` once after 2.85 s of silence against a 2.5 s cadence. If the last delivery was already late compared with the fastest arrival on the same connection, that check moves forward by up to two seconds. Only contiguous, verified deliveries from the same innings are applied. A late duplicate is ignored. A gap, change of innings during recovery, or socket silence beyond 5.3 s triggers reconnect with backoff and jitter. This protects the displayed score. It cannot guarantee a one-second WebSocket arrival.
 - **Object recovery.** On wake, previously live sockets resume receiving broadcasts. The replay promise keeps the object active during catch-up. If a connection closes, the client supplies its last contiguous sequence again.
 - **G1 experiment.** For a separate local exercise, run one simulator, Redis and two Node WebSocket hubs. Subscribe both hubs to one channel and compare deliveries from clients on separate ports. Interrupt one hub and replay from the source. A local success is documented only as a local result.
 

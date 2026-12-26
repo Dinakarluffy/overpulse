@@ -154,6 +154,8 @@ try {
     };
   }
   await ready();
+  assert.match(await text(".topline"), /Fast demo.*2\.5s/);
+  assert.match(await text(".over-recap"), /Powerplay/);
   await page.getByText(/Waiting for the opening delivery/).waitFor();
   await play(3);
   assert.match(await text(".score"), /3\/0\s*0\.0 ov/);
@@ -182,6 +184,7 @@ try {
     "0.1",
   ]);
   assert.match(await text(".score"), /10\/0\s*1\.0 ov/);
+  assert.match(await text(".over-recap"), /Over 1 · 10 runs · 0 wickets/);
   await ask("Last over", /10 runs/);
   await button("Fours").click();
   assert.equal(await page.locator(".delivery").count(), 1);
@@ -202,6 +205,9 @@ try {
   assert.equal(mine.runs, 0);
   assert.equal(mine.points, 10);
   assert.match(await text(".situation"), /Target 11/);
+  assert.match(await text(".recap"), /Australia chasing 11/);
+  assert.match(await text(".recap"), /Top scorer/);
+  assert.match(await text(".recap"), /Best bowling/);
   // A slow first-innings history response lands after the chase is already live.
   const history = await delayResponse("**/balls?since=*");
   await page.reload();
@@ -211,6 +217,7 @@ try {
   await play(1);
   await history.deliver();
   assert.match(await text(".situation"), /5 from 119 balls/);
+  assert.match(await text(".recap"), /Starting rate 0\.55\/over/);
   assert.match(await text(".rates"), /RRR\s*0\.25/);
   assert.equal(
     await page.locator(".delivery").count(),
@@ -246,10 +253,14 @@ try {
         .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       "clipped table at " + width,
     );
-    if (width === 360)
+    if (width === 360) {
+      await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: ".local/chase-review.png" });
+    }
   }
   await button("Australia 10/0").click();
+  await button("Dismiss summary").click();
+  assert.equal(await page.locator(".recap").count(), 0);
   assert.equal(await page.locator(".strike").count(), 1);
   await ask("What is the target?", /Target 11\. 1 needed from 118 balls/);
   await ask("Who will win?", /verify/);
@@ -264,12 +275,14 @@ try {
   await button("India 10/10").click();
   await play(1);
   assert.match(await text(".situation"), /Australia win/);
+  assert.match(await text(".recap.final"), /Australia win by 10 wickets/);
   assert.doesNotMatch(await text(".rates"), /RRR|Free hit/);
   const next = await play(1);
   assert.equal(next.cycle, 2);
   assert.equal(next.firstInnings, undefined);
   assert.equal(next.previousMatch.second.score.runs, 11);
-  assert.match(await text(".previous"), /Australia win by 10 wickets/);
+  assert.match(await text(".recap.final"), /Australia 11\/0/);
+  assert.match(await text(".previous"), /Previous match scorecard/);
   await button("Previous match scorecard").click();
   await page.locator(".previous .innings button").first().click();
   assert.equal(await page.locator(".previous .wickets>div").count(), 10);
@@ -287,9 +300,26 @@ try {
   await page.goto("about:blank");
   await mf.setOptions(config());
   await ready();
-  assert.match(await text(".previous"), /Australia win by 10 wickets/);
+  assert.match(await text(".recap.final"), /Australia win by 10 wickets/);
   await page.setViewportSize({ width: 360, height: 840 });
   await page.screenshot({ path: ".local/new-home.png", fullPage: true });
+  await button("Dismiss summary").click();
+  assert.match(await text(".previous"), /Australia win by 10 wickets/);
+  await play(1);
+  assert.equal(await page.locator(".recap").count(), 0);
+  await play(34);
+  assert.match(await text(".over-recap"), /Middle overs/);
+  await play(54);
+  assert.match(await text(".over-recap"), /Death overs/);
+  await play(30);
+  assert.match(await text(".recap"), /Australia chasing 2/);
+  await play(5);
+  assert.match(await text(".recap"), /Australia chasing 2/);
+  await play(1);
+  assert.equal(await page.locator(".recap").count(), 0);
+  console.log(
+    "PASS phase, completed over, target, chase, winner, dismissal and recap expiry",
+  );
   console.log(
     "PASS filters, over chart, fall of wickets, prediction totals, archive after restart",
   );

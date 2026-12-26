@@ -63,13 +63,22 @@ export function useLive() {
       attempt = 0,
       started = false,
       last = performance.now(),
+      earliestOffset = Infinity,
       fallback: number | undefined;
     // A long TCP stall can leave a socket open. Make one independent request
     // for the missing balls after a late tick, never poll a healthy feed.
-    function armRecovery(s: WebSocket) {
+    function armRecovery(s: WebSocket, occurredAt?: string) {
       clearTimeout(fallback);
       if (!active || !navigator.onLine || document.hidden) return;
       const from = cursor;
+      // Use the fastest recent arrival to estimate the next delivery. A slow
+      // preceding frame must not postpone recovery by another full interval.
+      let delay = 2850;
+      if (occurredAt) {
+        const offset = performance.now() - Date.parse(occurredAt);
+        earliestOffset = Math.min(earliestOffset, offset);
+        delay -= Math.min(2000, offset - earliestOffset);
+      }
       fallback = window.setTimeout(async () => {
         if (
           !active ||
@@ -110,7 +119,7 @@ export function useLive() {
         } catch {
           // The independent watchdog still reconnects an unresponsive socket.
         }
-      }, 2950);
+      }, delay);
     }
     function applyBall(b: Ball) {
       if (!current || current.ended || !current.overLog || b.seq !== cursor + 1)
@@ -222,6 +231,7 @@ export function useLive() {
             cursor,
         ));
         let ready = false;
+        earliestOffset = Infinity;
         last = performance.now();
         s.onmessage = (e) => {
           if (!active || ws !== s || e.data === "pong") return;
@@ -248,7 +258,7 @@ export function useLive() {
               s.close();
               return;
             }
-            armRecovery(s);
+            armRecovery(s, item.occurredAt);
           }
           if (item.type === "state") {
             if (item.snapshot.lastSeq !== cursor) {

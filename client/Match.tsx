@@ -9,6 +9,7 @@ import {
   lastFive,
   deliveryLabel,
   runRate,
+  phase,
 } from "../shared/cricket";
 import type { View } from "./live";
 import {
@@ -19,6 +20,8 @@ import {
   Clock3,
   Trophy,
   ChevronDown,
+  X,
+  FlagTriangleRight,
 } from "lucide-react";
 const mark = (b: Ball) =>
   b.wicket
@@ -71,7 +74,7 @@ export function Hero({
         </span>
         <span>T20</span>
         <span className="faint">/</span>
-        <span>Simulated match</span>
+        <span>Fast demo · 2.5s/ball</span>
         <button
           onClick={notify}
           className="bell"
@@ -155,6 +158,121 @@ export function Hero({
           ))}
         </div>
       </div>
+      <OverRecap m={m} />
+    </section>
+  );
+}
+function OverRecap({ m }: { m: View }) {
+  const number = Math.floor(m.score.legalBalls / 6);
+  const over = m.overLog?.[number - 1];
+  return (
+    <div className="over-recap">
+      <b>
+        {m.ended
+          ? m.innings === 1
+            ? "Innings closed"
+            : "Match complete"
+          : phase(m.score.legalBalls)}
+      </b>
+      {over ? (
+        <span>
+          Over {number} · {over.runs} {over.runs === 1 ? "run" : "runs"} ·{" "}
+          {over.wickets} {over.wickets === 1 ? "wicket" : "wickets"}
+        </span>
+      ) : (
+        <span>{m.ended ? "No completed overs" : "Opening over"}</span>
+      )}
+    </div>
+  );
+}
+
+// Keep the recap through the next five deliveries. The server clock also
+// makes a refresh or replay show only the unexpired part of the recap.
+export function MatchRecap({ m }: { m: View }) {
+  const [closed, dismiss] = useState<number>();
+  const card = m.ended
+    ? m
+    : m.innings === 2
+      ? m.firstInnings
+      : m.previousMatch?.second;
+  if (
+    !card ||
+    card.lastSeq === closed ||
+    m.lastSeq - card.lastSeq > 5 ||
+    m.lastAt - card.lastAt >= 15000
+  )
+    return null;
+  const result = card.innings === 2;
+  const first =
+    card.cycle === m.cycle ? m.firstInnings : m.previousMatch?.first;
+  const top = card.batters
+    .filter((b) => b.balls)
+    .sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
+  const best = card.bowlers
+    .filter((b) => b.balls || b.runs)
+    .sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0];
+  const target = card.score.runs + 1;
+  const score = (team: Match) => team.score.runs + "/" + team.score.wickets;
+  return (
+    <section
+      className={"recap" + (result ? " final" : "")}
+      aria-label={result ? "Match result" : "Innings summary"}
+    >
+      <div className="recap-symbol" aria-hidden="true">
+        {result ? <Trophy /> : <FlagTriangleRight />}
+      </div>
+      <div>
+        <span className="recap-label">
+          {result
+            ? "Match " + card.cycle + " · Final"
+            : "India · " + score(card) + " in " + card.score.overs + " overs"}
+        </span>
+        <h2 role="status">
+          {result ? resultLine(card) : "Australia chasing " + target}
+        </h2>
+        <div className="recap-stats">
+          {result ? (
+            <>
+              {first && (
+                <span>
+                  India <b>{score(first)}</b>
+                </span>
+              )}
+              <span>
+                Australia <b>{score(card)}</b>
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                Starting rate <b>{runRate(target, 120).toFixed(2)}/over</b>
+              </span>
+              {top && (
+                <span>
+                  Top scorer{" "}
+                  <b>
+                    {top.name} {top.runs} ({top.balls})
+                  </b>
+                </span>
+              )}
+              {best && (
+                <span>
+                  Best bowling{" "}
+                  <b>
+                    {best.name} {best.wickets}/{best.runs}
+                  </b>
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      <button
+        aria-label="Dismiss summary"
+        onClick={() => dismiss(card.lastSeq)}
+      >
+        <X />
+      </button>
     </section>
   );
 }
@@ -171,7 +289,9 @@ export function PreviousMatch({ m }: { m: View }) {
         aria-label="Previous match scorecard"
       >
         <Trophy size={18} />
-        <span>Previous match</span>
+        <span>
+          Previous match<span className="archive-label"> scorecard</span>
+        </span>
         <strong>{resultLine(second)}</strong>
         <ChevronDown size={17} />
       </button>

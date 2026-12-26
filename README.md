@@ -4,6 +4,8 @@ Built for the India AI Open Full Stack Developer (Build) brief “Krikbuzz Live�
 
 [Open the live match](https://overpulse.dinakarans862.workers.dev) · India vs Australia · Simulated T20
 
+The accelerated match targets one delivery every 2.5 seconds. Six legal deliveries take about 15 seconds. Wides and no-balls extend the over. The score strip tracks the phase and last completed over. A dismissible target or result stays visible through the next five deliveries while the live score continues.
+
 OverPulse runs on Cloudflare Workers with SQLite-backed Durable Objects. Every delivery has a sequence number, including wides and no-balls. Follow the current over, check recent scoring and wicket falls, filter commentary, or expand the previous result to revisit both scorecards. Sign in to make a prediction and compare it with the actual runs in **My predictions**.
 
 Try asking “Who won the previous match?”, “How many runs in the last five overs?” or “Who was India's top scorer?” Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) for measured performance and limitations.

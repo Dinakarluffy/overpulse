@@ -18,9 +18,14 @@ import {
   type Session,
 } from "./Actions";
 import { Alerts } from "./Alerts";
-import { Tables, Feed, Hero, Stale, PreviousMatch } from "./Match";
+import { Tables, Feed, Hero, Stale, PreviousMatch, MatchRecap } from "./Match";
 import type { User } from "../shared/api";
-import "./style.css";
+import css from "./style.css?inline";
+
+// Keep the app and its small stylesheet together on unreliable connections.
+const styles = document.createElement("style");
+styles.textContent = css;
+document.head.appendChild(styles);
 function App() {
   const { match: m, status, messages, ranks, history, retry } = useLive();
   const [tab, setTab] = useState("Overview");
@@ -138,6 +143,7 @@ function App() {
           <>
             {offline && <Stale m={m} retry={retry} />}
             <Hero m={m} status={status} notify={alerts} on={alertOn} />
+            {!offline && <MatchRecap m={m} />}
             <PreviousMatch key={m.cycle} m={m} />
             <div className="grid">
               <div className="column">

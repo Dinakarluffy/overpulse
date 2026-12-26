@@ -61,6 +61,14 @@ export type Ball = Outcome & {
 export type Target = { cycle: number; innings: number; over: number };
 export const buckets = ["0-5", "6-10", "11+"] as const;
 export type Bucket = (typeof buckets)[number];
+// Phase of the upcoming legal delivery, including retries after an extra.
+export function phase(legalBalls: number) {
+  return legalBalls < 36
+    ? "Powerplay"
+    : legalBalls < 90
+      ? "Middle overs"
+      : "Death overs";
+}
 export type Over = { runs: number; wickets: number; legal: number };
 export type Fall = { name: string; total: number; over: string };
 export const overs = (n: number) => Math.floor(n / 6) + "." + (n % 6);

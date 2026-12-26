@@ -55,7 +55,14 @@ function connect(since, feed, measure = false) {
       type.frames++;
       type.bytes += raw.length;
     }
-    if (b.type === "state") ready = true;
+    if (b.type === "state") {
+      assert.equal(
+        b.snapshot.lastSeq,
+        feed.at(-1) ?? since,
+        "Stale state frame",
+      );
+      ready = true;
+    }
     if (b.type !== "ball") return;
     if (measure && feed.length < count) {
       latencies.push(Date.now() - Date.parse(b.occurredAt));
@@ -111,6 +118,26 @@ assert.deepEqual(
 latencies.sort((a, b) => a - b);
 measured.sort((a, b) => a - b);
 const upper = measured.map((t) => t - earliest);
+// Did the whole room lag, or did individual connections fall behind others
+// receiving the same ball? This diagnostic never replaces the worst-case test.
+const firstBySeq = new Map();
+for (const a of arrivals) {
+  if (a.ready)
+    firstBySeq.set(
+      a.seq,
+      Math.min(firstBySeq.get(a.seq) ?? Infinity, a.received),
+    );
+}
+if (firstBySeq.size)
+  console.log("Synchronized connections", {
+    sequences: firstBySeq.size,
+    worstFirstArrivalUpperMs: Math.max(...firstBySeq.values()) - earliest,
+    largestSameBallSpreadMs: Math.max(
+      ...arrivals
+        .filter((a) => a.ready)
+        .map((a) => a.received - firstBySeq.get(a.seq)),
+    ),
+  });
 for (const ready of [false, true]) {
   const group = arrivals.filter((a) => a.ready === ready);
   const slow = group.filter((a) => a.received - earliest >= 1000);
@@ -136,6 +163,7 @@ console.log({
   rawWallNegatives: latencies.filter((t) => t < 0).length,
   clockUncertaintyMs: uncertainty,
   minUpperMs: upper[0],
+  p50UpperMs: upper[Math.ceil(upper.length * 0.5) - 1],
   p95UpperMs: upper[Math.ceil(upper.length * 0.95) - 1],
   maxUpperMs: upper.at(-1),
   longestGap: Math.max(...gaps),

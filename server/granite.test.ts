@@ -71,7 +71,7 @@ it("preserves slots on identical outcomes and flushes a single final delivery", 
     "a",
   ]);
 });
-it.each([0.01, 0.03, 0.05, 0.06, 0.08, 0.2, 0.45, 0.7, 0.78, 0.86, 0.98])(
+it.each([0.01, 0.03, 0.05, 0.06, 0.08, 0.2, 0.45, 0.7, 0.81, 0.86, 0.98])(
   "renders each offered option for outcome %f without placeholders",
   async (r) => {
     const { run, provider } = fixture();

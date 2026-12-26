@@ -2,6 +2,35 @@
 
 25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services.
 
+## Fast T20 and score recaps on 26 December
+
+The revised sampling rules passed type checking, 81 unit tests, the production build and a local Worker dry-run. The browser walkthrough covered 320–1360 px widths, phase changes, the previous over, a first-innings collapse, a chase won on a no-ball, a new match, dismissal, reload and automatic recap expiry after five new deliveries. Contract, settlement, device and reconnect tests passed in isolated databases.
+
+The scoring check used the actual `simulateBall` function for 50,000 first innings with a deterministic random stream (seed 1234567). The mean was 179.52 runs and the median was 180. There were 7,149 scores of 200 or higher. Runs per six legal deliveries were 9.48 in the powerplay, 8.07 in the middle and 10.26 in the final five overs. These figures describe the simulation. The earlier deployed sample of 26 first innings averaged 211.7 with 17 scores at or above 200.
+
+**Phone confirmation from the project owner.** Chrome displayed a real wicket notification for J. Finch at 66/1 in 7.1 overs. A spoken match question received a correct answer. The phone check confirms those two paths on the tested device. The closed-tab condition was tested separately in the isolated browser.
+
+### Live scoreboard and WebSocket checks
+
+During a public transition India finished at 202/3. The card showed the target of 203 and initial required rate of 10.15. After the first ball the live display showed 201 required from 119. The card disappeared automatically as play continued.
+
+The final build on [OverPulse](https://overpulse.dinakarans862.workers.dev) is `7362afc4-f04a-4142-901b-15a28adc30b1`. The mobile and desktop scoreboards rendered with external stylesheet requests blocked. In Chrome, an intercepted delivery at sequence 12833 was recovered over HTTP 477 ms after interception. The delayed original was released and the next live update arrived in order. This measures browser recovery separately from socket transport time. A check of sequences 11982–12831 found no gaps or scoring discrepancies. The longest interval was 2.679 seconds across releases.
+
+An experiment spaced large broadcasts across small groups. All 2,000 arrivals were ordered but 24 were definitely late, with a maximum upper bound of 3,797 ms. We removed the artificial delays and restored immediate sends. The final implementation shares serialized join frames until the public state changes and can serve short gaps directly from committed recent deliveries. A local test of 50 sockets and 13 balls received all 650 events, with a maximum upper bound of 31 ms.
+
+**Final public test failed the strict one-second requirement.** All 50 synchronized clients received their first 40 balls in order, with all 2,000 measured receipts matching the log. Replay was ordered through the measured window, with 172 events observed on the additional connection. The longest simulator interval was 2.501 s. A separate check compared a short replay to the older log and confirmed that the cached state advanced from 12845 to 12846.
+
+| Conservative public latency measurement | Result |
+|---|---:|
+| Median upper bound | 207 ms |
+| 95th percentile upper bound | 649 ms |
+| Maximum upper bound | 5,092 ms |
+| Within one second even at the upper bound | 1,940 |
+| Inconclusive given 213 ms clock uncertainty | 41 |
+| Late even at the lower bound | 19 |
+
+Each of the 40 deliveries reached at least one synchronized connection within 187 ms. For one ball, the first and last receivers were 4.924 seconds apart. This is evidence of large differences between connections. The measurements do not locate the cause or establish that a paid plan would resolve it. Repeat from another network before claiming compliance. The browser's HTTP recovery is excluded from this test.
+
 ## Voice, push and connection recovery on 26 December
 
 [OverPulse](https://overpulse.dinakarans862.workers.dev) served the tested assets in Cloudflare version `52710bbb-a6e6-4d43-a24d-1b3106f6879a`. Type checking, 76 unit tests, the production build, Worker dry-run and the cricket fan walkthrough passed.
@@ -12,7 +41,7 @@
 | Lost update on HTTPS | Chrome withheld ball 6829 while the connection stayed open. The app recovered it via HTTP 682 ms after interception, tolerated the late original and continued with 6830. This is a recovery measurement with an induced stall. |
 | Isolated Chrome | `npm.cmd run device-test` covers denied microphone permission, no speech, network errors, cancellation, a late transcript and an editable question with a verified answer. Simulated notification permission required a user action. Opt-in, test, opt-out, cross-account denial, rate limiting and expired subscription cleanup passed. |
 | Background push | An isolated receiver caught signed, encrypted test and wicket requests. With the match tab closed, Chrome delivered synthetic push events to the installed worker. The test intercepted the notification title, body and tag at the display boundary. This caught an unsupported redirect option in the Worker request. Redirects now produce a failed send without following the target. |
-| Device checks still open | Speak into a physical microphone and check the resulting text. Verify a provider-delivered notification in the phone's tray with the tab closed. Follow [the device steps](../README.md#test-voice-and-wicket-alerts). |
+| Device checks | The owner subsequently confirmed phone delivery and voice input. Follow [the device steps](../README.md#test-voice-and-wicket-alerts) to repeat the checks. |
 
 The isolated load check delivered 12 consecutive balls to each of 50 clients. All 600 receipts were within 19 ms at the conservative upper bound.
 
@@ -39,7 +68,7 @@ The 50-client test received 100 consecutive balls per connection, 5,000 in total
 
 **The one-second requirement failed.** Calibrated upper bounds were 801 ms at p95 and 14,638 ms at maximum. Of 5,000 arrivals, 163 had an upper bound of at least one second and 68 were definitely late even at the lower bound. All were measured after socket synchronization. The clock uncertainty was 416 ms. Raw wall differences had 4,106 negative values so they cannot be used as latency measurements.
 
-A follow-up showed different connections lagging on different balls. For example, ball 6316 had a median upper bound of 198 ms and a maximum of 3,722 ms. This does not isolate a cause. Recheck from an independent network before treating the service as meeting the target. Real phone microphone input and background push delivery still need verification.
+A follow-up showed different connections lagging on different balls. For example, ball 6316 had a median upper bound of 198 ms and a maximum of 3,722 ms. This does not isolate a cause. Recheck from an independent network before treating the service as meeting the target.
 
 ## Initial public fan walkthrough on 26 December
 
@@ -200,6 +229,6 @@ In the test terminal set `$env:BASE_URL='http://127.0.0.1:8790'`. Allow at least
 ## Gaps before external review
 
 - Sustained Gemini quota, full-match fresh commentary coverage, extended provider outages and multilingual moderation quality remain unverified.
-- Web Push is disabled in preview. Speech was tested using a browser stub. A real device test, screen-reader review and installation check remain.
+- Web Push is disabled in the ordinary local preview. See the phone confirmation above for the public build. Screen-reader and installation checks remain.
 - Only a single match object owns the WebSocket hub. The optional two-instance Redis experiment was not run. The local Docker engine was unavailable.
 - Recheck account quotas, actual writes, storage, CPU, large replays, long unattended intervals, public latency, data-handling requirements and service availability before a live submission.

@@ -44,6 +44,11 @@ try {
     .first()
     .waitFor();
   await page.screenshot({ path: ".local/desktop.png" });
+  assert.equal(
+    await page.locator(".hero").evaluate((el) => getComputedStyle(el).position),
+    "relative",
+    "scoreboard stylesheet did not load",
+  );
   assert.match(await page.title(), /^OverPulse/);
   await button("OverPulse home").click();
   assert.equal(await page.locator(".brand").textContent(), "OverPulse");

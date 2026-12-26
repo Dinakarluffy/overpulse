@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { History, jsonHistory } from "./store";
-import { advance, draw } from "./cricket";
+import { advance, simulateBall } from "./cricket";
 import type { Env } from "./index";
 import { Fans } from "./fans";
 import { Gemini, answer, sensitive, matchAnswer } from "./ai";
@@ -98,6 +98,7 @@ export class MatchRoom extends DurableObject<Env> {
     for (const line of lines) {
       const b = this.history.recent.find((b) => b.seq === line.ballSeq);
       if (b) {
+        this.stateFrame = undefined;
         b.commentary = line.commentary;
         b.source = line.source;
         b.provider = line.provider;
@@ -114,6 +115,7 @@ export class MatchRoom extends DurableObject<Env> {
       m.innings,
       JSON.stringify(summary),
     );
+    this.stateFrame = undefined;
     this.summary = { cycle: m.cycle, innings: m.innings, lines: summary };
     this.broadcast({
       type: "innings_summary",
@@ -140,16 +142,13 @@ export class MatchRoom extends DurableObject<Env> {
   }
   tick() {
     const m = this.history.match;
-    const { match, ball, complete } = advance(
-      m,
-      draw(!m.ended && m.freeHit),
-      Date.now(),
-    );
+    const { match, ball, complete } = advance(m, simulateBall(m), Date.now());
     this.ctx.storage.transactionSync(() => {
       this.history.append(match, ball);
       if (complete) this.fans.settle(ball, match.lastOverRuns);
     });
     this.history.committed(match, ball);
+    this.stateFrame = undefined;
     this.broadcast(ball);
     // Each ball carries the official score for a client-side consistency check.
     // Boundaries change the archive or the innings. Normal deliveries already
@@ -196,6 +195,28 @@ export class MatchRoom extends DurableObject<Env> {
       }
     }
   }
+  // A wave of fans joining at the same score can share one serialized view.
+  // Every mutation of the score, commentary or highlights invalidates it.
+  private stateFrame?: string;
+  private currentFrame() {
+    return (this.stateFrame ??= JSON.stringify({
+      type: "state",
+      snapshot: this.snapshot(),
+    }));
+  }
+  // The current card already holds the latest committed deliveries, including
+  // their commentary patches. Only older gaps need a SQLite block read.
+  private recentSince(since: number) {
+    const { recent, match } = this.history;
+    const count = match.lastSeq - since;
+    if (count === 0) return [];
+    if (
+      count > 0 &&
+      count <= recent.length &&
+      recent.at(-count)?.seq === since + 1
+    )
+      return recent.slice(-count);
+  }
   // Resume from durable history in bounded batches. While replaying, newer balls
   // stay in the log. The last check and switch to live run synchronously.
   async replay(ws: WebSocket, since: number) {
@@ -204,7 +225,8 @@ export class MatchRoom extends DurableObject<Env> {
         if (ws.readyState !== 1) return;
         const high = Math.min(since + 64, this.history.match.lastSeq);
         const before = since;
-        for (const b of this.history.range(since, high)) {
+        for (const b of this.recentSince(since) ??
+          this.history.range(since, high)) {
           if (b.seq !== since + 1) throw Error("Sequence gap");
           ws.send(JSON.stringify(b));
           since = b.seq;
@@ -213,7 +235,7 @@ export class MatchRoom extends DurableObject<Env> {
         if (since < this.history.match.lastSeq)
           await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      ws.send(JSON.stringify({ type: "state", snapshot: this.snapshot() }));
+      ws.send(this.currentFrame());
     } catch {
       ws.close(1011, "Reconnect for replay");
     } finally {
@@ -361,6 +383,8 @@ export class MatchRoom extends DurableObject<Env> {
           return error(426, "WebSocket required");
         return this.upgrade(since);
       }
+      const balls = this.recentSince(since);
+      if (balls) return Response.json({ balls });
       return jsonHistory(this.history.range(since, m.lastSeq));
     }
     return error(404, "Not found");
