@@ -14,6 +14,10 @@
 | Stalled socket | With a deliberately withheld live message and blocked close handshake, the browser recovered delivery 14561 by HTTP 579 ms after interception. A replacement socket resumed at that cursor and continued in order. This test measures browser recovery separately from raw WebSocket delivery. |
 | Returning fan | The current and archived batting tables each listed 11 players. All 14 deliveries, four fours, one six and one wicket matched the filters. At ball 14569 all five answers checked against the log, including the previous six-wicket win. A reconnect replayed 14570–14573 in order. Offline reload displayed 14573 and disabled predictions. |
 
+### WebSocket test results
+
+For each ball, the test compares the server’s recorded time with the time each viewer received the update. It estimates a range for the delay because the clocks may differ. If the range crosses one second, the result is inconclusive.
+
 **The 50-client public timing check failed.** All 2,000 receipts arrived in order, with 170 ordered events on the replay socket. Of 50 arrivals during initial synchronization, 27 were definitely late. Of 1,950 after synchronization, 58 were definitely late. Across both groups 58 more were inconclusive and 1,857 were within the target even at the upper bound. Upper bounds were 210 ms at the median, 1,190 ms at the 95th percentile and 6,386 ms at maximum. The longest simulator interval was 2.502 seconds. The HTTP recovery path is excluded from these socket measurements.
 
 A separate run waited for all 50 sockets to synchronize and used no other browser tests. All 1,000 receipts for deliveries 14614–14633 were ordered. With 208 ms of clock uncertainty, 939 were within one second, 48 were definitely late and 13 were inconclusive. The maximum upper bound was 8.711 seconds. The timing problem is still present after connection setup.
@@ -57,7 +61,7 @@ Each of the 40 deliveries reached at least one synchronized connection within 18
 | Lost update on HTTPS | Chrome withheld ball 6829 while the connection stayed open. The app recovered it via HTTP 682 ms after interception, tolerated the late original and continued with 6830. This is a recovery measurement with an induced stall. |
 | Isolated Chrome | `npm.cmd run device-test` covers denied microphone permission, no speech, network errors, cancellation, a late transcript and an editable question with a verified answer. Simulated notification permission required a user action. Opt-in, test, opt-out, cross-account denial, rate limiting and expired subscription cleanup passed. |
 | Background push | An isolated receiver caught signed, encrypted test and wicket requests. With the match tab closed, Chrome delivered synthetic push events to the installed worker. The test intercepted the notification title, body and tag at the display boundary. This caught an unsupported redirect option in the Worker request. Redirects now produce a failed send without following the target. |
-| Device checks | The owner subsequently confirmed phone delivery and voice input. Follow [the device steps](../README.md#test-voice-and-wicket-alerts) to repeat the checks. |
+| Device checks | The owner subsequently confirmed phone delivery and voice input. Follow [the device steps](LOCAL_SETUP.md#test-voice-and-wicket-alerts) to repeat the checks. |
 
 The isolated load check delivered 12 consecutive balls to each of 50 clients. All 600 receipts were within 19 ms at the conservative upper bound.
 
@@ -177,7 +181,7 @@ The socket test delivered 1,600 of 1,600 scored receipts, with p95 of 9 ms and l
 
 **Quality and failure checks.** Granite selected a permitted line for each sampled outcome. It sometimes repeated a phrase on successive boundaries. In a separate isolated test a simulated service waited 3.8 seconds and returned 503. Six events reached the socket and storage with a maximum gap of 2,516 ms. Ball three arrived before the failure. The provider received one attempt and the app kept the factual descriptions. Unit tests cover 429, malformed selections, timeouts, reuse with different player names and quota exhaustion. A real Gemini question phrased as a request for the batting side's tally matched 201/6 after 19.3 overs at sequence 119.
 
-To reproduce, follow [local AI preview setup](../README.md#local-ai-preview). In a second terminal run the commands below. Both live samples use real Cloudflare quota and a Gemini summary can run at an innings boundary. Close other viewers first. The outage test uses the current dry-run bundle and no provider quota.
+To reproduce, follow [local AI preview setup](LOCAL_SETUP.md#local-ai-preview). In a second terminal run the commands below. Both live samples use real Cloudflare quota and a Gemini summary can run at an innings boundary. Close other viewers first. The outage test uses the current dry-run bundle and no provider quota.
 
 ```powershell
 node tests/granite-outage.mjs

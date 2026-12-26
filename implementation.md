@@ -4,7 +4,7 @@
 
 The original plan below is organized into [five local gates](STEPS.md). The [live application](https://overpulse.dinakarans862.workers.dev) runs on Cloudflare Workers. See the [test record](docs/TESTING.md) for local and public results and open risks. The app uses React hooks, native fetch and custom responsive CSS. The emulator and test credentials stay local.
 
-**AI follow-up.** The [private hybrid preview](README.md#local-ai-preview) now uses Cloudflare Workers AI for commentary and reserves Gemini for moderation, questions and summaries. That design replaces the earlier Gemini-only commentary plan in this document. Offline development and the original Gemini-only mode remain available. See [measured usage and limitations](docs/TESTING.md#cloudflare-workers-ai-and-gemini).
+**AI follow-up.** The [private hybrid preview](docs/LOCAL_SETUP.md#local-ai-preview) now uses Cloudflare Workers AI for commentary and reserves Gemini for moderation, questions and summaries. That design replaces the earlier Gemini-only commentary plan in this document. Offline development and the original Gemini-only mode remain available. See [measured usage and limitations](docs/TESTING.md#cloudflare-workers-ai-and-gemini).
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for data flow, invariants, HTTP and WebSocket contracts, failure handling and scaling. The Round 2 brief supplied in the candidate portal governs the technical requirements.
 

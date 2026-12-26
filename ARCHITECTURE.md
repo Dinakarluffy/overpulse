@@ -6,33 +6,43 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 
 ## Evaluator notes
 
-**Free-tier deployment.** The public app uses Workers AI and Gemini. Quota exhaustion or provider outages can interrupt AI features. The daily limits and measured results below cannot guarantee uninterrupted availability. The [public test record](docs/TESTING.md) takes precedence over earlier emulator results.
+### WebSocket timing
 
-| Requirement | Local result | Outstanding evidence |
+**M3 is partially met.** I built OverPulse on a ₹0 budget using Cloudflare Workers Free and SQLite-backed Durable Objects. The public test confirmed that viewers received every ball in order. It also showed that I missed the requirement to reach **every viewer within one second**.
+
+The longest gap between balls in the 40-ball test was 2.502 seconds. That measures the pace of play. The figures below measure how long a ball took to reach a viewer after it was recorded.
+
+| Public test on 26 December 2026 | Result |
+|---|---:|
+| Viewers × balls per viewer | 50 × 40 |
+| Updates received in order | 2,000 of 2,000 |
+| Confirmed within one second | 1,857 |
+| Confirmed late | 85 |
+| Too close to classify given clock uncertainty | 58 |
+| Median delay, upper bound | 210 ms |
+| Longest delay, upper bound | 6.386 s |
+
+I repeated the test after all 50 connections were ready. All 1,000 updates arrived in order. Of these, 939 met the target, 48 were confirmed late and 13 were inconclusive. See the [full measurements and test method](docs/TESTING.md#websocket-test-results).
+
+**How fans recover.** Every ball has a sequence number. If a connection stalls, the browser requests missing balls from the server, ignores duplicates and reconnects from the last verified number. In a separate browser test, the scoreboard recovered a deliberately withheld ball in 579 ms. That recovery is excluded from the WebSocket timing results.
+
+**Why I kept the free plan.** I ruled out paid infrastructure to keep the demo at ₹0. These tests did not establish whether a free-plan limit caused the delays or whether an upgrade would fix them. My next step would be to repeat the test from different networks and regions and compare server send times with viewer arrival times. I would evaluate paid capacity if those measurements showed a hosting bottleneck.
+
+### What was verified
+
+The public app uses Workers AI and Gemini. Free quotas and provider outages can interrupt AI features. The [test record](docs/TESTING.md) separates public measurements from local checks. In the latest local run, 50 clients received all 650 updates with a delay below 36 ms, including clock uncertainty.
+
+| Area | Evidence | Remaining limit |
 |---|---|---|
-| M1 | Signup, login, fan denial and configured admin access passed. Revoking the admin ID took effect even with the old token. | Deployed authentication CPU usage |
-| M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** Public latency, including the initial failed one-second test, is tracked in [the release checks](docs/TESTING.md). |
-| M4 | A 20-request race accepted one pick. Separate settlement and late-lock tests used actual deliveries. | Production concurrency |
-| M5 | Rate limiting and two-tab chat passed. Real Gemini moderation accepted cricket praise and rejected a targeted insult with 422 before storage or fan-out. | Broader moderation quality, multilingual checks and sustained quota |
-| M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The deployed binding supplied 246 fresh lines in the first public match. Wording can repeat. Full-day coverage remains unverified. |
-| M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
-| G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
-| Bonus | Offline reload passed. The project owner confirmed a spoken question received a correct answer and a wicket alert reached a phone. The isolated browser test covered the closed match tab. | Wider device and installation coverage |
-
-### Live verification targets
-
-| Area | Planned public behavior and limits | Evidence to publish before submission |
-|---|---|---|
-| M1, M4 | Server-enforced roles and transactional predictions. Free compute time could affect password hashing under concurrency. | Report auth status codes, observed sign-in latency and results of racing 20 duplicate predictions. |
-| M2, M3 | An alarm targets 2.5 seconds between balls even without viewers. Alarms can be delayed. Exhausted daily limits may interrupt play or replay. No guaranteed uptime or subsecond delivery. | Report test window, longest idle and active ball gaps, sequence continuity, maximum latency across 50 clients, missed counts and disconnect recovery. Disclose any interval over 3 seconds or live latency of 1 second or more. |
-| M5 | Gemini screens eligible chat. If quota runs out, unchecked messages are temporarily unavailable. | Show approved fan-out, 422 for abuse, 429 for the sixth attempt and any actual provider outages. |
-| M6 | Attempt a grounded Granite selection per delivery asynchronously. Reuse validated wording only for equivalent facts or keep the ball description. Gemini interprets unfamiliar statistical questions. | Report total balls, fresh AI lines, reused lines, pending and fallback counts. Mark any unmet per-ball generation as partial. Include unsupported question tests. |
-| M7 | Mobile, desktop, connection state and accessible interaction | Record browsers, mobile widths, keyboard and offline findings, test commands and commit. |
-| G1 | **Outside the public design.** One match object handles all fans. No two-instance Redis deployment is claimed. | A local two-process Redis exercise, if completed, is reported separately. This is a topology choice within the free deployment, not a claim that Redis always costs money. |
-| G2 | Attempt a summary with three verified highlights if Gemini quota permits | Distinguish AI summaries from recorded score facts. Report coverage per completed innings. |
-| Bonuses | Offline public scorecard, opt-in wicket push and voice input on supported devices | Mark each independently with device, permission state and observed result. |
-
-**Public release checklist.** Replace planned behaviors with observations on the public commit and date. Report real limits and failure windows, including any unknown causes. No exception is assumed.
+| M1 · Accounts | Signup, login, fan restrictions and admin access passed. Revoking admin access took effect with an existing token. | Authentication under sustained public load remains untested. |
+| M2 · Scoring | An independent check of 14,559 public deliveries found no sequence or scoring errors. The longest recorded simulator gap was 2.679 s. | This is a measured window, with no guarantee of future uptime. |
+| M3 · Live updates | Ordered delivery and replay passed. | See [WebSocket timing](#websocket-timing) above. |
+| M4 · Predictions | Of 20 simultaneous local attempts, one prediction was accepted. Late picks and scoring were tested separately. | Production concurrency remains unverified. |
+| M5 · Chat | Two-tab chat and rate limiting passed. Gemini accepted cricket praise and rejected a targeted insult before publication. | Multilingual moderation and sustained usage need more testing. |
+| M6 · AI | The live review verified named-player answers against the scorecard. Of 14,559 deliveries, 13,507 had fresh commentary selections and 1,052 reused approved wording. | Fresh generation for every ball is not guaranteed. |
+| M7 · Usability | Browser tests covered 320–1360 px, keyboard dismissal and offline reload. | A full screen-reader review remains open. |
+| G1 and G2 | One match object serves all viewers. Gemini selected three verified highlights in a test innings. | No two-instance Redis setup. A separate summary request timed out. |
+| Bonus features | The project owner verified a spoken question and a real wicket notification on a phone. An isolated browser test covered a closed tab. | Support varies by browser and device. |
 
 ## Boundaries and deployment
 
