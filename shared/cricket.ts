@@ -62,6 +62,14 @@ export type Target = { cycle: number; innings: number; over: number };
 export const buckets = ["0-5", "6-10", "11+"] as const;
 export type Bucket = (typeof buckets)[number];
 export const overs = (n: number) => Math.floor(n / 6) + "." + (n % 6);
+// Round in hundredths before converting to a decimal (133 off 80 is 9.975).
+export const runRate = (runs: number, balls: number) =>
+  balls ? Math.round((runs * 600) / balls) / 100 : 0;
+export function deliveryLabel(b: Ball) {
+  // Illegal attempts share the following legal delivery's slot.
+  const before = b.score.legalBalls - Number(b.legal);
+  return Math.floor(before / 6) + "." + ((before % 6) + 1);
+}
 export function initial(cycle = 1, innings = 1, lastSeq = 0, target = 0) {
   return {
     id: "demo" as const,
@@ -102,6 +110,7 @@ export function initial(cycle = 1, innings = 1, lastSeq = 0, target = 0) {
 }
 export type Match = ReturnType<typeof initial>;
 export type Snapshot = Match & {
+  firstInnings?: Match;
   recent: Ball[];
   predictionTarget: Target | null;
   summary?: string[];

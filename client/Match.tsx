@@ -1,5 +1,12 @@
+import { useState } from "react";
 import { Flag, Stadium } from "./Art";
-import { overs, facts, type Ball } from "../shared/cricket";
+import {
+  overs,
+  facts,
+  type Ball,
+  deliveryLabel,
+  runRate,
+} from "../shared/cricket";
 import type { View } from "./live";
 import { Radio, Bell, BellRing, ArrowRight, Clock3 } from "lucide-react";
 const mark = (b: Ball) =>
@@ -40,6 +47,7 @@ export function Hero({
   const { score: s } = m;
   const chase = m.innings === 2;
   const remaining = m.target - s.runs;
+  const first = m.firstInnings?.score;
   const left = 120 - s.legalBalls;
   const active = chase ? "Australia" : "India";
   return (
@@ -86,8 +94,16 @@ export function Hero({
                 </div>
               ) : chase ? (
                 <div className="score">
-                  <strong>{m.target - 1}</strong>
-                  <span>1st innings</span>
+                  <strong>
+                    {m.target - 1}
+                    {first && (
+                      <>
+                        <span>/</span>
+                        {first.wickets}
+                      </>
+                    )}
+                  </strong>
+                  <span>{first ? first.overs + " ov" : "1st innings"}</span>
                 </div>
               ) : (
                 <div className="notyet">Yet to bat</div>
@@ -103,7 +119,11 @@ export function Hero({
           {m.ended
             ? m.result
             : chase
-              ? "Australia need " + remaining + " from " + left + " balls"
+              ? "Australia need " +
+                remaining +
+                " from " +
+                left +
+                (left === 1 ? " ball" : " balls")
               : active + " batting · 1st innings"}
         </div>
         <div className="rates">
@@ -112,10 +132,10 @@ export function Hero({
           </span>
           {chase && left > 0 && !m.ended && (
             <span>
-              RRR <b>{((remaining * 6) / left).toFixed(2)}</b>
+              RRR <b>{runRate(remaining, left).toFixed(2)}</b>
             </span>
           )}
-          {m.freeHit && <b>Free hit</b>}
+          {m.freeHit && !m.ended && <b>Free hit</b>}
         </div>
         <div className="recent">
           <span>Last 6</span>
@@ -127,13 +147,32 @@ export function Hero({
     </section>
   );
 }
-export function Tables({ m, full }: { m: View; full: boolean }) {
+export function Tables({ m: live, full }: { m: View; full: boolean }) {
+  const [firstCycle, selectFirst] = useState<number>();
+  const first = full ? live.firstInnings : undefined;
+  const m = first && firstCycle === live.cycle ? first : live;
   const batters = full
     ? m.batters
     : [m.batters[m.striker], m.batters[m.partner]];
   const bowlers = full ? m.bowlers : [m.bowlers[m.bowler]];
   return (
     <section className="panel tables">
+      {first && (
+        <div className="innings" role="group" aria-label="Scorecard innings">
+          {[first, live].map((card) => (
+            <button
+              key={card.innings}
+              aria-pressed={m === card}
+              onClick={() =>
+                selectFirst(card === first ? live.cycle : undefined)
+              }
+            >
+              {card.innings === 1 ? "India" : "Australia"} {card.score.runs}/
+              {card.score.wickets}
+            </button>
+          ))}
+        </div>
+      )}
       <table aria-label="Batting">
         <thead>
           <tr>
@@ -167,7 +206,11 @@ export function Tables({ m, full }: { m: View; full: boolean }) {
               <td>{p.balls}</td>
               <td>{p.fours}</td>
               <td>{p.sixes}</td>
-              <td>{p.balls ? ((100 * p.runs) / p.balls).toFixed(1) : "–"}</td>
+              <td>
+                {p.balls
+                  ? (Math.round((1000 * p.runs) / p.balls) / 10).toFixed(1)
+                  : "–"}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -191,7 +234,11 @@ export function Tables({ m, full }: { m: View; full: boolean }) {
               <td>
                 <b>{p.wickets}</b>
               </td>
-              <td>{p.balls ? ((6 * p.runs) / p.balls).toFixed(1) : "–"}</td>
+              <td>
+                {p.balls
+                  ? (Math.round((60 * p.runs) / p.balls) / 10).toFixed(1)
+                  : "–"}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -232,10 +279,7 @@ export function Feed({
         .reverse()
         .map((b) => (
           <div key={b.seq} className="delivery">
-            <span className="over">
-              {b.over - 1}.
-              {b.legal ? b.score.legalBalls % 6 || 6 : b.score.legalBalls % 6}
-            </span>
+            <span className="over">{deliveryLabel(b)}</span>
             <Dot b={b} />
             <div>
               <strong>

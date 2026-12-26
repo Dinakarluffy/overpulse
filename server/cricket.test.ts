@@ -1,8 +1,42 @@
 import { it, expect } from "vitest";
 import { advance, draw, points } from "./cricket";
-import { initial, eligible, buckets } from "../shared/cricket";
+import {
+  initial,
+  eligible,
+  buckets,
+  runRate,
+  deliveryLabel,
+} from "../shared/cricket";
 const play = (m = initial(), r = 0.2) =>
   advance(m, draw(m.freeHit, r), 1000).match;
+it("rounds half hundredths up for both actual and required run rates", () => {
+  expect(runRate(133, 80)).toBe(9.98);
+  expect(runRate(129, 80)).toBe(9.68);
+  expect(runRate(2, 0)).toBe(0);
+});
+it("labels wides and no-balls with the next legal slot, including the sixth ball", () => {
+  let m = initial();
+  const labels = [0.01, 0.03, 0.2, 0.2, 0.2, 0.2, 0.2, 0.01, 0.2, 0.01].map(
+    (r) => {
+      const next = advance(m, draw(m.freeHit, r), 1000);
+      m = next.match;
+      return deliveryLabel(next.ball);
+    },
+  );
+  expect(labels).toEqual([
+    "0.1",
+    "0.1",
+    "0.1",
+    "0.2",
+    "0.3",
+    "0.4",
+    "0.5",
+    "0.6",
+    "0.6",
+    "1.1",
+  ]);
+  expect(m.score.overs).toBe("1.0");
+});
 it("counts legal balls and changes ends at six", () => {
   let m = initial();
   for (let i = 0; i < 35; i++) m = play(m);

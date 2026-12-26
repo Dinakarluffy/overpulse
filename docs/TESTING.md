@@ -2,6 +2,35 @@
 
 25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0 · local app. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services. No public deployment.
 
+## Final fan review on 26 December
+
+All results below refer to loopback. The real provider checks sent only synthetic match and chat inputs to the configured services. Nothing was published.
+
+| Check | Observation |
+|---|---|
+| New fan in Chrome | Tested 320–1360 px, signup and sign-in recovery, a locked prediction, blocked chat, two-tab delivery, rankings, offline scorecard reload and reconnect. The last run recovered three consecutive balls after delivery 201 while keeping the fan signed in. Speech recognition was simulated. |
+| Cricket fan in Chrome | Forced a wide, no-ball, another wide, free hit, single, four, bye, leg-bye and dot. Checked each label and the 10/0 total at 1.0. Played to 10/10, restarted the Worker during the chase, checked both scorecards, then won on a no-ball and advanced to the next match. |
+| Delayed network | Holding the first-innings REST response until the chase started originally showed 20 deliveries instead of one. The regression now shows one. A past match's delayed leaderboard also stays out of the new match. |
+| Independent scorer | Checked 1,565 persisted deliveries, 12 completed innings, 74 dismissals, 40 wides, 17 no-balls, 16 free hits taken, 19 byes and 17 leg-byes. Verified every running score, legal count and run rate, plus the active batting and bowling totals. The audit caught 133 off 80 displaying 9.97. Integer rounding now gives 9.98 in live scores and replay. |
+| 50 sockets | 50 successive balls each, 2,500/2,500 receipts, 157 replay events. Calibrated upper bounds were 42.28 ms at p95 and 62.22 ms maximum. Raw wall-clock differences included 13 negative samples down to −1 ms. Longest delivery interval in this isolated run was 2.595 s. See timing method below. |
+| Live providers | All five capped Gemini requests succeeded for commentary, highlights, a paraphrased question and two moderation decisions. Granite supplied 12/12 fresh lines for balls 1554–1565. Worst observed browser score delay was 97 ms, worst commentary delay 4.172 s and longest interval between those balls 2.516 s. The separate simulated outage test kept scoring with factual text. |
+| Engineering checks | Type check, 64 unit tests, Vite build, Worker dry-run, admin revocation, API contract, chat limit, 20-way prediction race, late rejection and leaderboard settlement passed. |
+
+The long-lived development preview includes restarts and shutdowns. Seven intervals exceeded three seconds in its first 1,575 deliveries, including an overnight gap. This archive cannot demonstrate continuous uptime. Repeat the timed checks against the public URL after deployment.
+
+### Repeat the two additional checks
+
+Run these from the project directory in PowerShell. The fan journey uses the built app, a disposable SQLite database and controlled draws inside a test-only Worker. The audit reads all deliveries from a running loopback preview. Run it separately from the load test.
+
+```powershell
+npm.cmd run build
+.\node_modules\.bin\wrangler.cmd deploy --dry-run --outdir .local/bundle
+node tests/fan.mjs
+$env:BASE_URL='http://127.0.0.1:8788'
+node tests/cricket-audit.mjs
+Remove-Item Env:BASE_URL
+```
+
 ## OverPulse release rehearsal
 
 The brief uses the name Krikbuzz Live. The renamed app keeps the `demo` identifier, HTTP contract and WebSocket event types. The tab title, header, install manifest and notification title now use OverPulse. Internal browser storage and token identifiers were retained for compatibility.

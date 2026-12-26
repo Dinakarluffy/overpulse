@@ -3,6 +3,24 @@ import { answer, localIntent, abusive, validateLine, refusal } from "./ai";
 import { advance, draw } from "./cricket";
 import { initial } from "../shared/cricket";
 const { match, ball } = advance(initial(), draw(false, 0.98), 1000);
+it("tracks strike and this over across extras and an over boundary", () => {
+  const over = localIntent("How many runs this over?");
+  const strike = localIntent("Who's on strike?");
+  const wide = advance(initial(), draw(false, 0.01), 1000).match;
+  expect(answer(over, wide)).toBe("1 run from 0 legal balls this over.");
+  const single = advance(wide, draw(false, 0.5), 1100).match;
+  expect(answer(strike, single)).toBe("V. Shah is on strike.");
+  expect(answer(localIntent("Runs in the current over"), single)).toBe(
+    "2 runs from 1 legal ball this over.",
+  );
+  let m = single;
+  for (let i = 0; i < 5; i++) m = advance(m, draw(false, 0.2), 1200 + i).match;
+  expect(answer(over, m)).toBe("The last complete over cost 2 runs.");
+  expect(answer(strike, m)).toBe("A. Rao is on strike.");
+  expect(answer(strike, { ...m, ended: true, result: "India win" })).toBe(
+    "India win",
+  );
+});
 it("distinguishes the leading scorer from the current pair and handles singular counts", () => {
   const single = advance(initial(), draw(false, 0.5), 1000);
   expect(answer("leader", single.match)).toBe(

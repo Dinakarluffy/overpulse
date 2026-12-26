@@ -1,4 +1,4 @@
-import { type Ball, type Match } from "../shared/cricket";
+import { type Ball, type Match, runRate } from "../shared/cricket";
 import type { Line } from "../shared/api";
 import { z } from "zod";
 import type { Env } from "./index";
@@ -8,6 +8,8 @@ const intents = [
   "battingTeam",
   "bowlingTeam",
   "currentBowler",
+  "striker",
+  "thisOver",
   "ballsLeft",
   "format",
   "leader",
@@ -48,6 +50,14 @@ export function localIntent(input: string): Intent {
       "teams",
     ],
     [/^(which|what) team is (currently )?batting( now)?$/, "battingTeam"],
+    [
+      /^(who('s| is) (currently )?on strike( now| right now)?|current striker|who is (the )?striker)$/,
+      "striker",
+    ],
+    [
+      /^(how many )?runs (have been scored |scored )?((in|off) )?(this|the current) over( so far)?$/,
+      "thisOver",
+    ],
     [
       /^(which|what) team is (currently )?(bowling|fielding)( now)?$/,
       "bowlingTeam",
@@ -124,6 +134,21 @@ export function answer(key: Intent, m: Match, b?: Ball) {
       return m.ended ? m.result : teamNames[m.team] + " are batting.";
     case "bowlingTeam":
       return m.ended ? m.result : teamNames[m.opponent] + " are bowling.";
+    case "striker":
+      return m.ended ? m.result : m.batters[m.striker].name + " is on strike.";
+    case "thisOver":
+      if (m.attempt === 0)
+        return s.legalBalls === 0
+          ? "No deliveries yet."
+          : "The last complete over cost " +
+              quantity(m.lastOverRuns, "run") +
+              ".";
+      return (
+        quantity(m.overRuns, "run") +
+        " from " +
+        quantity(s.legalBalls % 6, "legal ball") +
+        " this over."
+      );
     case "currentBowler":
       return m.ended
         ? m.result
@@ -185,7 +210,10 @@ export function answer(key: Intent, m: Match, b?: Ball) {
     case "required": {
       const left = 120 - s.legalBalls,
         need = m.target - s.runs;
-      if (!m.target) return "The target is set after the first innings.";
+      if (!m.target)
+        return m.ended
+          ? m.result
+          : "The target is set after the first innings.";
       return (
         "Target " +
         m.target +
@@ -196,7 +224,7 @@ export function answer(key: Intent, m: Match, b?: Ball) {
             " needed from " +
             quantity(left, "ball") +
             " at " +
-            ((need * 6) / left).toFixed(2) +
+            runRate(need, left).toFixed(2) +
             " per over.")
       );
     }

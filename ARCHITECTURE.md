@@ -156,6 +156,14 @@ Use TLS, input size limits, parameterized queries and escaped text. Enforce allo
 
 Team runs equal bat runs plus extras. Wides and no-balls add extras without legal progress. Byes and leg byes do not credit the batter. Rotate strike for completed odd runs, excluding automatic penalty runs, then swap ends at a completed over. Change bowler each over. Restrict simulation to supported dismissals such as bowled and caught on eligible deliveries. Suppress those dismissals on no-balls and free hits. Carry a free hit through illegal deliveries. End at ten wickets, 120 legal balls or immediately on reaching the target, including via an extra. A level score at the end of a chase is a tie. Unit tests must replay each scenario.
 
+### Scorecard continuity
+
+The scoreboard counts completed legal balls. Commentary shows the delivery being attempted, so a wide after 1.4 is labelled 1.5 and the next legal delivery is also 1.5. Run rates round to hundredths using integer run and ball counts. Replay applies the same calculation to older blocks.
+
+The last delivery of India's innings saves the completed scorecard in the same transaction as the delivery. The single row in `first_innings` is replaced once per match. During the chase the snapshot carries that card only when its cycle matches. Fans can switch between both teams after a reload and see both cards in a saved offline snapshot. The extra row costs one write per completed first innings and adds the first card to chase snapshots. A match already in its chase when the feature was first installed may only have the first total until the next cycle.
+
+The browser merges historical deliveries only for the current innings and up to the initial snapshot sequence. The socket supplies later deliveries. A live leaderboard update invalidates any older pending ranking request. Both races are exercised with deliberately delayed responses in `tests/fan.mjs`.
+
 ## M3 · Ordered replay and fan-out
 
 ```mermaid

@@ -56,10 +56,13 @@ export function useLive() {
       ws: WebSocket | undefined,
       timer: number,
       cursor = 0,
+      inningsStart = 0,
+      rankingRevision = 0,
       attempt = 0,
       started = false,
       last = Date.now();
     function snapshot(m: View) {
+      inningsStart = m.startSeq;
       set(m);
       void saved(m).catch(() => {});
       feed((old) =>
@@ -73,6 +76,7 @@ export function useLive() {
       );
     }
     function sync() {
+      const revision = ++rankingRevision;
       api<{ messages: Message[] }>(path + "/chat")
         .then((d) => {
           if (active)
@@ -89,7 +93,7 @@ export function useLive() {
         .catch(() => {});
       api<{ leaderboard: Rank[] }>(path + "/leaderboard")
         .then((d) => {
-          if (active) rank(d.leaderboard);
+          if (active && revision === rankingRevision) rank(d.leaderboard);
         })
         .catch(() => {});
     }
@@ -117,11 +121,15 @@ export function useLive() {
               path + "/balls?since=" + (fresh.startSeq - 1),
             )
               .then((d) => {
-                if (active)
+                // A slow history request may finish after the next innings starts.
+                if (active && inningsStart === fresh.startSeq)
                   feed((old) =>
                     [
                       ...new Map(
-                        [...d.balls, ...old].map((b) => [b.seq, b]),
+                        [
+                          ...d.balls.filter((b) => b.seq <= fresh.lastSeq),
+                          ...old,
+                        ].map((b) => [b.seq, b]),
                       ).values(),
                     ]
                       .sort((a, b) => a.seq - b.seq)
@@ -171,7 +179,10 @@ export function useLive() {
                 ? old
                 : [...old, item.message].slice(-60),
             );
-          if (item.type === "leaderboard") rank(item.leaderboard);
+          if (item.type === "leaderboard") {
+            rankingRevision++;
+            rank(item.leaderboard);
+          }
           if (item.type === "commentary")
             feed((old) =>
               old.map((x) =>

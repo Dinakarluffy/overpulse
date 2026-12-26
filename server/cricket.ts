@@ -4,6 +4,7 @@ import {
   type Match,
   nextInnings,
   overs,
+  runRate,
   buckets,
   type Bucket,
 } from "../shared/cricket";
@@ -60,9 +61,7 @@ export function advance(previous: Match, outcome: Outcome, now: number) {
   s.legalBalls += Number(legal);
   s.wickets += Number(wicket);
   s.overs = overs(s.legalBalls);
-  s.runRate = s.legalBalls
-    ? Number(((6 * s.runs) / s.legalBalls).toFixed(2))
-    : 0;
+  s.runRate = runRate(s.runs, s.legalBalls);
   batter.balls += Number(extraType !== "wide");
   batter.runs += batRuns;
   batter.fours += Number(batRuns === 4);
