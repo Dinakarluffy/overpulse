@@ -1,4 +1,4 @@
-# Krikbuzz Live delivery gates
+# OverPulse delivery gates
 
 Proceed to the next stage only after the current local checks pass. Track external verification separately. A local check does not prove public performance.
 

@@ -1,4 +1,6 @@
-# Krikbuzz Live
+# OverPulse
+
+Built for the India AI Open Full Stack Developer (Build) brief “Krikbuzz Live”. The public API uses the required match ID `demo`.
 
 A simulated India vs Australia T20 match centre. The match runs on a local Cloudflare Workers emulator and persists in SQLite. Every delivery has a sequence number, including wides and no-balls. Fans can follow the match, compete on next-over predictions, chat and ask questions about the current innings.
 
@@ -60,8 +62,10 @@ The local development command pauses automatic Gemini work while there are no co
 | Where is the interface? | [Entry point](client/main.tsx), [scorecard](client/Match.tsx), [fan controls](client/Actions.tsx) and [custom stadium illustration](client/Art.tsx) |
 | How is the offline view served? | [Service worker](public/sw.js) and IndexedDB in the client connection module |
 
-## Future deployment
+## Deployment
+
+Follow the [GitHub and Cloudflare release guide](docs/DEPLOYMENT.md) for first-time setup, production secrets, admin access and post-deployment tests.
 
 The deployment target is **Cloudflare Workers Free** on a single `workers.dev` origin, using static assets and two SQLite-backed Durable Object classes. There is no Vercel or paid database dependency. No credentials are needed for the default preview.
 
-Before any approved publication, verify the account is on a free plan, configure a unique production signing key using Worker secrets, provision the admin ID privately, check free Gemini model eligibility and quota, and configure real VAPID keys and a valid contact for push. Never upload the local credentials file. Verify the submitted URL independently, especially clock accuracy, no-viewer cadence, rate limits and billed counters. The public contest submission and personal walkthrough remain the entrant's responsibility.
+Before publication, check the free account and model limits. Prepare the separate production signing key using the release guide. Push alerts require a valid contact and new VAPID keys. Never upload the local credentials file. After the first deployment, provision the admin ID privately and verify the URL, no-viewer cadence, replay and usage counters. The public contest submission and personal walkthrough remain the entrant's responsibility.

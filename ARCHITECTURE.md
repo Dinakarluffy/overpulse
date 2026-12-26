@@ -1,4 +1,4 @@
-# Krikbuzz Live architecture
+# OverPulse architecture
 
 **Local implementation · Full Stack Developer, Build · 25 December 2026**
 

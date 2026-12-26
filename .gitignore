@@ -12,4 +12,5 @@ playwright-report/
 .local/
 *.pem
 *.key
+*.secrets.json
 *.tsbuildinfo

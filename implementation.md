@@ -1,4 +1,4 @@
-# Krikbuzz Live implementation plan
+# OverPulse implementation plan
 
 **Full Stack Developer · Build | 25 December 2026 | Local implementation**
 
@@ -15,7 +15,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for data flow, invariants, HTTP and WebS
 | Stage | What Dinakaran provides | What the project handles |
 |---|---|---|
 | Local work | Nothing | Local Wrangler runtime, SQLite fixtures, mocked Gemini responses, unit and integration tests. No accounts needed. |
-| Public repository | Sign in to [GitHub](https://github.com/) on this machine | Use a fresh public repository named `krikbuzz-live` by default, with original incremental commits after the brief unlock. |
+| Public repository | Sign in to [GitHub](https://github.com/) on this machine | Create an empty public repository named `overpulse` and push the existing incremental history. |
 | Free deployment | Sign in to a [Cloudflare](https://dash.cloudflare.com/) account on Workers Free and authorize Wrangler locally | One free `workers.dev` URL, React assets, API, WebSocket, persistent SQLite and simulator alarms. Enable only free resources. |
 | Live AI | Create a dedicated **unbilled** [Google AI Studio project and Gemini key](https://aistudio.google.com/apikey). Check [active free limits](https://aistudio.google.com/rate-limit) and model availability. | Configure the key privately, test structured responses and record the exact model and quotas used. No model with paid-only access. |
 | Final review | Use a supported phone for optional microphone and push checks if available. Verify authorship and submit the locked links personally. | Prepare the public demo, evidence, honest limitations and three submission lines under 600 characters. |

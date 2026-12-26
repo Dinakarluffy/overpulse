@@ -1,6 +1,6 @@
 {
   "$schema":"node_modules/wrangler/config-schema.json",
-  "name":"krikbuzz-live",
+  "name":"overpulse",
   "main":"server/index.ts",
   "compatibility_date":"2026-06-01",
   "workers_dev":true,
