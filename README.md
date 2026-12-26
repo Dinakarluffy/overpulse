@@ -2,9 +2,11 @@
 
 Built for the India AI Open Full Stack Developer (Build) brief “Krikbuzz Live”. The public API uses the required match ID `demo`.
 
-A simulated India vs Australia T20 match centre. The match runs on a local Cloudflare Workers emulator and persists in SQLite. Every delivery has a sequence number, including wides and no-balls. Fans can follow the match, compete on next-over predictions, chat and ask questions about the current innings.
+[Open the live match](https://overpulse.dinakarans862.workers.dev) · India vs Australia · Simulated T20
 
-**Local preview only.** Real Cloudflare Workers AI and Gemini responses were tested using synthetic data on the local app. There is no production URL or public repository. Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) before assessing the demo.
+OverPulse runs on Cloudflare Workers with SQLite-backed Durable Objects. Every delivery has a sequence number, including wides and no-balls. Follow the current over, check recent scoring and wicket falls, filter commentary, or expand the previous result to revisit both scorecards. Sign in to make a prediction and compare it with the actual runs in **My predictions**.
+
+Try asking “Who won the previous match?”, “How many runs in the last five overs?” or “Who was India's top scorer?” Read the [evaluator notes](ARCHITECTURE.md#evaluator-notes), [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md) for measured performance and limitations.
 
 ## Run locally
 
@@ -18,7 +20,7 @@ npm.cmd run dev
 Open [the local match](http://127.0.0.1:8787/). The first match request schedules the first delivery. Leave Wrangler running. The demo continues without a connected fan while the emulator runs. The browser uses relative URLs for both HTTP and WebSocket traffic.
 
 - The startup script creates a gitignored `.dev.vars` with random local signing keys and `LOCAL_ONLY=true` only if the file is absent. Keep that setting for private testing.
-- Local data lives under `.wrangler/state`. A normal stop and restart preserves accounts and history. A full page refresh ends the in-memory login.
+- Local data lives under `.wrangler/state`. A normal stop and restart preserves accounts and history. Browser sign-in lasts up to eight hours across refreshes. Signing out removes the session cookie. Keep the signing key stable between deployments.
 - The React build is served from `dist`. Rebuild with `npm.cmd run build` after UI changes. Changes to Worker modules can restart the emulator and cause a brief gap.
 - No account is needed to watch. Use fictional credentials for test accounts. Do not enter sensitive information in chat or questions.
 - The browser may use an external speech service if you explicitly enable voice input. Use the text field to stay entirely local.
@@ -55,7 +57,7 @@ The local development command pauses automatic Gemini work while there are no co
 
 | Question | Start here |
 |---|---|
-| How does scoring work? | [Cricket reducer](server/cricket.ts) and [shared data shapes](shared/cricket.ts) |
+| How does scoring work? | [Shared scoring rules](shared/scoring.ts), [simulator and points](server/cricket.ts) and [shared data shapes](shared/cricket.ts) |
 | How does a fan catch up? | [Room and replay](server/room.ts), [storage](server/store.ts) and [client connection](client/live.ts) |
 | How are roles and picks protected? | [Identity](server/auth.ts) and [fan actions](server/fans.ts) |
 | Can Gemini invent a score? | [Intent mapping, allowed commentary and answer functions](server/ai.ts) |

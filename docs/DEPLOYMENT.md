@@ -1,5 +1,7 @@
 # Publish OverPulse
 
+The existing [live Worker](https://overpulse.dinakarans862.workers.dev) uses the name `overpulse`. Check the selected account before redeploying. Preserve production keys. Cloudflare may roll out static assets and [Durable Object code](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/) at different times. Confirm the live snapshot contains `overLog` and check the browser build after updating. A brief reconnect can occur when the match process restarts.
+
 The public repository and the running site are separate. GitHub stores the existing commits. A single Cloudflare Worker serves React, the REST API and WebSockets, with SQLite-backed Durable Objects for identities and the match. The Worker also has a Workers AI binding and a one-minute recovery trigger. No separate frontend host, database server or always-on laptop is required.
 
 ## 1. Publish the Git history

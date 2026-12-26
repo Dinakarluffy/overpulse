@@ -2,7 +2,28 @@
 
 25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services.
 
-## Public fan walkthrough on 26 December
+## Updated live release on 26 December
+
+[Open the match](https://overpulse.dinakarans862.workers.dev). The production HTML referenced the same JavaScript and CSS files as the tested build. The health endpoint, match snapshot and WebSocket handshake passed.
+
+| Check | Evidence |
+|---|---|
+| Local release gate | TypeScript, 76 unit tests, production build, Worker dry-run, isolated browser, API contract, role changes, settlement, delayed responses, provider fixtures and outage behavior passed. A disposable database with an old checkpoint restored both scorecards from the delivery log. |
+| New fan on HTTPS | Chrome at 320–1360 px. The HttpOnly, Secure, SameSite=Strict cookie survived refresh and cleared on sign-out. A wrong password showed an error. A signed-in fan reconnected from 6225 and received four consecutive balls. The offline scorecard loaded and the account returned on reconnect. No public chat was posted. |
+| Prediction history | In match 26 an Australia over 19 pick of 6–10 earned three points for one actual run. The user could see the pick, actual runs and award together. |
+| Cricket fan | Match 26 ended at India 212/7 and Australia 200/10. Both archived cards, the 12-run margin, over totals and wicket falls matched the log. Filters for fours, sixes and empty results worked. Wicket filtering also passed with ten dismissals in the controlled match. |
+| Grounding | Five complete overs summed to 44 runs at ball 6263. During Australia's chase, the India score question returned 196/6 at ball 6353 and India's top scorer returned R. Nair with 55 at ball 6354. Both agreed with the saved first innings. |
+| Archive audit | The first 6,305 public deliveries were contiguous and every running score, legal count, wicket count and run rate matched an independent recount. Longest recorded interval was 2.545 s. There were 6,090 fresh lines, 212 cached lines and three balls without a stored patch at the time of reading. |
+
+### Public latency remains an open issue
+
+The 50-client test received 100 consecutive balls per connection, 5,000 in total, and 230 ordered events on the replay connection. The longest simulator interval was 2.501 s. Each measured client received six full state frames across this run including initialization. A pre-change single-socket sample had eight full state frames for seven balls.
+
+**The one-second requirement failed.** Calibrated upper bounds were 801 ms at p95 and 14,638 ms at maximum. Of 5,000 arrivals, 163 had an upper bound of at least one second and 68 were definitely late even at the lower bound. All were measured after socket synchronization. The clock uncertainty was 416 ms. Raw wall differences had 4,106 negative values so they cannot be used as latency measurements.
+
+A follow-up showed different connections lagging on different balls. For example, ball 6316 had a median upper bound of 198 ms and a maximum of 3,722 ms. This does not isolate a cause. Recheck from an independent network before treating the service as meeting the target. Real phone microphone input and background push delivery still need verification.
+
+## Initial public fan walkthrough on 26 December
 
 The first Cloudflare deployment used commit `710174a`. The following observations came from that version on [the deployed site](https://overpulse.dinakarans862.workers.dev) in Chrome.
 

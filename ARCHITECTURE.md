@@ -1,20 +1,20 @@
 # OverPulse architecture
 
-**Local implementation · Full Stack Developer, Build · 25 December 2026**
+**[Live OverPulse](https://overpulse.dinakarans862.workers.dev) · Full Stack Developer, Build · 26 December 2026**
 
-The [implementation plan](implementation.md) maps the design to Accio's scoring checklist. The following local evidence takes precedence over design targets below. There is no published endpoint. See [test results](docs/TESTING.md) and [AI usage](docs/AI_USAGE.md).
+The [implementation plan](implementation.md) maps the design to Accio's scoring checklist. See [test results](docs/TESTING.md) for separate public and local observations, and [AI usage](docs/AI_USAGE.md) for provider boundaries.
 
 ## Evaluator notes
 
-**₹0 local preview target.** The app runs on loopback. Opt-in tests used real Workers AI and Gemini requests. No public app was created. The measured token usage and the short tests below cannot establish a monthly bill, daily uptime or performance over the internet.
+**Free-tier deployment.** The public app uses Workers AI and Gemini. Quota exhaustion or provider outages can interrupt AI features. The daily limits and measured results below cannot guarantee uninterrupted availability. The [public test record](docs/TESTING.md) takes precedence over earlier emulator results.
 
 | Requirement | Local result | Outstanding evidence |
 |---|---|---|
 | M1 | Signup, login, fan denial and configured admin access passed. Revoking the admin ID took effect even with the old token. | Deployed authentication CPU usage |
-| M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** In a separate development history of 907 balls, 10 gaps exceeded 3 seconds. Public uptime and 50-client behavior remain untested. |
+| M2 and M3 | 50 simultaneous clients received 100 consecutive new balls each. Worst local event delay 175 ms, longest gap in that run 2.580 s. Reconnect and replay passed. | **Continuous cadence unproven.** Public latency, including the initial failed one-second test, is tracked in [the release checks](docs/TESTING.md). |
 | M4 | A 20-request race accepted one pick. Separate settlement and late-lock tests used actual deliveries. | Production concurrency |
 | M5 | Rate limiting and two-tab chat passed. Real Gemini moderation accepted cricket praise and rejected a targeted insult with 422 before storage or fan-out. | Broader moderation quality, multilingual checks and sustained quota |
-| M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The model selects from fact-constrained lines. Wording can repeat. Full-day coverage and the native deployed AI binding remain unverified. |
+| M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The deployed binding supplied 246 fresh lines in the first public match. Wording can repeat. Full-day coverage remains unverified. |
 | M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
 | G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
 | Bonus | Offline reload passed. Simulated speech transcription filled an editable question. Push has a local disabled state. | Real microphone, installability on devices and background push delivery |
@@ -141,7 +141,7 @@ The latest checkpoint contains current cycle, innings, runs, wickets, legal coun
 
 ## M1 · Auth and roles
 
-Inside Identity validate names, normalize email and hash passwords with salted bcryptjs. Enforce the password byte limit and benchmark a secure cost in the real object runtime. Reject role assignment. Do not weaken password hashing to meet a free CPU limit. Return short-lived signed JWTs with subject, issuer, audience, role and expiry. Verify the signature, allowed algorithm and claims on the server. Check the configured admin ID again for every privileged request. Clear in-memory tokens on logout or expiry. Throttle login attempts and return generic credential errors.
+Identity validates names, normalizes email, hashes passwords with salted bcryptjs and throttles login attempts. Signup and login still return a bearer token for API clients. Browsers also receive an eight-hour HttpOnly, SameSite=Strict cookie with Secure and a host-only prefix on HTTPS. The browser retrieves the profile from `/api/auth/me` and clears the cookie via `POST /api/auth/logout`. An explicit Authorization header takes precedence. A previously issued bearer token remains valid until expiry. Each protected request verifies the signature, algorithm, issuer, audience and expiry and derives the role from the configured admin ID.
 
 Use TLS, input size limits, parameterized queries and escaped text. Enforce allowed browser origins while supporting non-browser contract clients. Keep secrets on the server. Expose object storage only via private bindings. Log identifiers, durations and failure codes without raw prompts, passwords or tokens.
 
@@ -165,6 +165,10 @@ The last delivery of India's innings saves the completed scorecard in the same t
 The browser merges historical deliveries only for the current innings and up to the initial snapshot sequence. The socket supplies later deliveries. A live leaderboard update invalidates any older pending ranking request. Both races are exercised with deliberately delayed responses in `tests/fan.mjs`.
 
 ## M3 · Ordered replay and fan-out
+
+The server publishes each committed ball immediately. The React client applies the same [scoring function](shared/scoring.ts) as the server and checks runs, wickets, innings and legal count against the ball. A mismatch triggers a fresh snapshot. Full state is sent at the end of replay, on the first and last delivery of an innings and at five-over checkpoints. A separate commentary event is keyed by sequence. Network delay can still exceed one second even when the simulator meets its cadence.
+
+The current checkpoint contains over totals, partnership balls and fall of wickets. A single `previous_match` row stores the last completed pair of scorecards. Upgrades reconstruct missing statistics from the original events. The previous result remains visible through the next match. These cards are included in public offline snapshots.
 
 ```mermaid
 sequenceDiagram
@@ -191,6 +195,8 @@ sequenceDiagram
 - **G1 experiment.** For a separate local exercise, run one simulator, Redis and two Node WebSocket hubs. Subscribe both hubs to one channel and compare deliveries from clients on separate ports. Interrupt one hub and replay from the source. A local success is documented only as a local result.
 
 ## M4 · Prediction locking and scoring
+
+The authenticated prediction history covers this match and the previous one. It compares each pick with its recorded over total. An over that never finished is marked void and awards no points. Results are read from the saved innings cards without an extra per-prediction score table.
 
 The snapshot exposes the eligible target. While over 11 is in progress accept over 12 only. In the brief gap after 11 ends, accept 12 until its first attempt. Never accept a completed, active or distant over. When known, expose the next innings' opening over. The client can include a cycle hint to reject an outdated form while the required three-field body remains sufficient.
 
@@ -221,7 +227,7 @@ Use local checks for obvious abuse followed by Gemini classification for remaini
 
 **Fallback and evidence.** Only identical outcome types with the same runs, extras and wicket flag may reuse a previously validated phrase. Rebind the actual names. The UI distinguishes a fresh provider selection, a reused line and ball data. Report incomplete M6 coverage when a model cannot supply a new selection.
 
-**Local verification path.** The signed-in Wrangler account lacked a registered subdomain for a remote binding session. On port 8788 the local Worker calls a private Miniflare service that forwards only the commentary request to the fixed [Granite REST endpoint](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/). Node holds the Wrangler OAuth token in memory. The Worker, browser and database never receive it. A future deployed Worker uses the native `AI` binding in `wrangler.jsonc`. Local REST tests and mocked binding tests cover different boundaries.
+**Provider connections.** On port 8788 the local Worker calls a private Miniflare service that forwards only the commentary request to the fixed [Granite REST endpoint](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/). Node holds the Wrangler OAuth token in memory. The Worker, browser and database never receive it. The deployed Worker uses the native `AI` binding in `wrangler.jsonc`.
 
 **Privacy and access.** Review [Gemini terms for unpaid services](https://ai.google.dev/gemini-api/terms) before enabling live AI. Scope the demo to eligible adult evaluators in supported free regions. Disclose free-tier data handling before submission of chat and questions. Reject personal or sensitive content, minimize and redact text, never forward identity or credentials and disable free model calls when eligibility or safety cannot be established. Use synthetic content in tests. Record resulting restrictions on the public link.
 
