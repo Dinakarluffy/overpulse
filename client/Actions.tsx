@@ -332,9 +332,22 @@ type Speech = {
   lang: string;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
   onresult: (e: { results: { transcript: string }[][] }) => void;
-  onerror: () => void;
+  onerror: (evt?: { error: string }) => void;
   onend: () => void;
+};
+const voiceErrors: Record<string, string> = {
+  "not-allowed":
+    "Microphone access is blocked. Allow it in site settings or type your question.",
+  "service-not-allowed":
+    "Voice recognition is unavailable in this browser. Try your keyboard’s microphone.",
+  "audio-capture":
+    "No microphone was available. Check your input device and retry.",
+  "no-speech": "No speech detected. Tap the microphone and try again.",
+  network: "Speech recognition could not connect. Type your question or retry.",
+  "language-not-supported":
+    "This browser cannot recognize Indian English. Try keyboard dictation.",
 };
 export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
   const [q, edit] = useState(""),
@@ -343,41 +356,86 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
     [err, fail] = useState(""),
     [listening, listen] = useState(false);
   const speech = useRef<Speech | null>(null);
-  useEffect(() => () => speech.current?.stop(), []);
+  const timeout = useRef<number | undefined>(undefined);
+  function cancelVoice() {
+    const input = speech.current;
+    speech.current = null;
+    clearTimeout(timeout.current);
+    if (input) {
+      listen(false);
+      if (input.abort) input.abort();
+      else input.stop();
+    }
+  }
+  useEffect(() => {
+    const stopHidden = () => {
+      if (document.hidden) cancelVoice();
+    };
+    document.addEventListener("visibilitychange", stopHidden);
+    if (offline) cancelVoice();
+    return () => {
+      document.removeEventListener("visibilitychange", stopHidden);
+      cancelVoice();
+    };
+  }, [offline]);
   function updateQuestion(value: string) {
     edit(value);
     show("");
     fail("");
   }
   function voice() {
-    if (listening) {
-      speech.current?.stop();
+    if (speech.current) {
+      cancelVoice();
       return;
     }
     const w = window as unknown as Record<string, new () => Speech>;
     const Recognizer = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Recognizer) {
-      fail("Voice input is unavailable here. Type your question instead.");
+      fail(
+        "Voice input is unavailable here. Try keyboard dictation or type your question.",
+      );
       return;
     }
     const input = (speech.current = new Recognizer());
     input.lang = "en-IN";
-    input.onresult = (e) => updateQuestion(e.results[0][0].transcript);
-    input.onend = () => listen(false);
-    input.onerror = () => {
+    function finish(message?: string) {
+      if (speech.current !== input) return;
+      clearTimeout(timeout.current);
+      speech.current = null;
       listen(false);
-      fail("Could not hear you. Check microphone access or type instead.");
+      if (message) fail(message);
+    }
+    input.onresult = (e) => {
+      if (speech.current !== input) return;
+      const transcript = e.results[0]?.[0]?.transcript?.trim();
+      if (!transcript) return finish(voiceErrors["no-speech"]);
+      updateQuestion(transcript.slice(0, 200));
+      finish(
+        transcript.length > 200
+          ? "Only the first 200 characters fit. Review before sending."
+          : undefined,
+      );
     };
+    input.onend = () => finish(voiceErrors["no-speech"]);
+    input.onerror = (event) =>
+      finish(
+        voiceErrors[event?.error ?? ""] ??
+          "Could not hear you. Check microphone access or type instead.",
+      );
     try {
       fail("");
       listen(true);
+      timeout.current = window.setTimeout(() => {
+        cancelVoice();
+        fail("Voice input timed out. Tap the microphone to retry.");
+      }, 15000);
       input.start();
     } catch {
       input.onerror();
     }
   }
   async function ask(question: string) {
-    if (!question.trim() || busy || offline) return;
+    if (!question.trim() || busy || listening || offline) return;
     pending(true);
     updateQuestion(question);
     try {
@@ -411,7 +469,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
       >
         <input
           aria-label="Match question"
-          readOnly={busy}
+          readOnly={busy || listening}
           maxLength={200}
           value={q}
           onChange={(e) => updateQuestion(e.target.value)}
@@ -420,21 +478,35 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
         <button
           className={"icon " + (listening ? "record" : "")}
           type="button"
-          aria-label="Voice question"
+          aria-label={listening ? "Cancel voice input" : "Voice question"}
+          aria-pressed={listening}
+          title={
+            listening
+              ? "Cancel voice input"
+              : "Dictate a question, then review it before sending"
+          }
           disabled={busy || offline}
           onClick={voice}
         >
           <Mic />
         </button>
-        <button aria-label="Ask" disabled={busy || offline || !q.trim()}>
+        <button
+          aria-label="Ask"
+          disabled={busy || listening || offline || !q.trim()}
+        >
           <ArrowRight />
         </button>
       </form>
+      {listening && (
+        <p role="status" className="voice-status">
+          Listening in English… Tap the mic to cancel.
+        </p>
+      )}
       <div className="prompts">
         {["Teams", "Top scorer", "Run rate", "Last over"].map((s) => (
           <button
             key={s}
-            disabled={busy || offline}
+            disabled={busy || listening || offline}
             onClick={() => ask(s + "?")}
           >
             {s}

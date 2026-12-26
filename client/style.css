@@ -1057,6 +1057,22 @@ dialog::backdrop {
 .feed.expanded {
   order: 0;
 }
+.alert-controls .link {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 6px;
+}
+.alert-controls [role="status"],
+.voice-status {
+  font-size: 13px;
+  color: var(--blue);
+  margin: 10px 0;
+}
+.ask .record {
+  color: #c3224d;
+  background: #ffeef2;
+  border-radius: 8px;
+}
 .previous {
   margin: -4px 0 14px;
   border-radius: 12px;

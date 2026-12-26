@@ -41,16 +41,39 @@ self.addEventListener("fetch", (event) => {
   );
 });
 self.addEventListener("push", (e) => {
-  const data = e.data.json();
+  let data;
+  try {
+    data = e.data?.json();
+  } catch {
+    return;
+  }
+  if (!data || typeof data.text !== "string") return;
   e.waitUntil(
-    self.registration.showNotification("Wicket! · OverPulse", {
-      body: data.text,
-      tag: "wicket-" + data.seq,
-      icon: "/icon.svg",
-    }),
+    self.registration.showNotification(
+      data.test ? "OverPulse · Test alert" : "Wicket! · OverPulse",
+      {
+        body: data.text,
+        tag: data.test ? "overpulse-test" : "wicket-" + data.seq,
+        icon: "/icon.svg",
+      },
+    ),
   );
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.openWindow("/"));
+  e.waitUntil(
+    (async () => {
+      const tabs = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const match = tabs.find(
+        (tab) =>
+          new URL(tab.url).origin === self.location.origin &&
+          new URL(tab.url).pathname === "/",
+      );
+      if (match) return match.focus();
+      return self.clients.openWindow("/");
+    })(),
+  );
 });

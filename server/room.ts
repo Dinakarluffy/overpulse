@@ -7,7 +7,7 @@ import { Gemini, answer, sensitive, matchAnswer } from "./ai";
 import { Granite } from "./granite";
 import { authenticate, error } from "./auth";
 import { z } from "zod";
-import { pushWicket, subscribe } from "./push";
+import { pushWicket, subscribe, pushEnabled, testAlert } from "./push";
 import type { Ball, Match } from "../shared/cricket";
 import type { Line } from "../shared/api";
 const period = 2500;
@@ -152,12 +152,9 @@ export class MatchRoom extends DurableObject<Env> {
     this.history.committed(match, ball);
     this.broadcast(ball);
     // Each ball carries the official score for a client-side consistency check.
-    // Refresh the full card at the start of each innings and every five overs.
-    if (
-      ball.seq === match.startSeq ||
-      match.ended ||
-      (complete && ball.over % 5 === 0)
-    )
+    // Boundaries change the archive or the innings. Normal deliveries already
+    // carry the official running score, so avoid room-wide snapshot bursts.
+    if (ball.seq === match.startSeq || match.ended)
       this.broadcast({ type: "state", snapshot: this.snapshot() });
     if (complete || m.cycle !== match.cycle)
       this.broadcast({
@@ -186,11 +183,14 @@ export class MatchRoom extends DurableObject<Env> {
       this.ctx.waitUntil(pushWicket(this.env, this.fans.sql, ball));
     return ball;
   }
+  // Only an active replay needs exclusion. The replay promise keeps the
+  // object awake until catch-up ends; idle sockets need no attachment reads.
+  private replaying = new Set<WebSocket>();
   broadcast(event: unknown) {
     const data = JSON.stringify(event);
     for (const ws of this.ctx.getWebSockets()) {
       try {
-        if (!ws.deserializeAttachment()?.replaying) ws.send(data);
+        if (!this.replaying.has(ws)) ws.send(data);
       } catch {
         ws.close(1011, "Reconnect for replay");
       }
@@ -213,16 +213,17 @@ export class MatchRoom extends DurableObject<Env> {
         if (since < this.history.match.lastSeq)
           await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      ws.serializeAttachment({ replaying: false });
       ws.send(JSON.stringify({ type: "state", snapshot: this.snapshot() }));
     } catch {
       ws.close(1011, "Reconnect for replay");
+    } finally {
+      this.replaying.delete(ws);
     }
   }
   upgrade(since: number) {
     const [client, ws] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ws);
-    ws.serializeAttachment({ replaying: true });
+    this.replaying.add(ws);
     this.ctx.waitUntil(this.replay(ws, since));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -258,7 +259,7 @@ export class MatchRoom extends DurableObject<Env> {
       return Response.json({ messages: this.fans.messages() });
     if (route === "push" && req.method === "GET")
       return Response.json({
-        key: this.env.LOCAL_ONLY === "true" ? null : this.env.VAPID_PUBLIC_KEY,
+        key: pushEnabled(this.env) ? this.env.VAPID_PUBLIC_KEY : null,
       });
     if (
       [
@@ -268,6 +269,7 @@ export class MatchRoom extends DurableObject<Env> {
         "simulate",
         "ask",
         "push",
+        "push/test",
       ].includes(route)
     ) {
       const user = await authenticate(req, this.env);
@@ -321,6 +323,11 @@ export class MatchRoom extends DurableObject<Env> {
         return this.fans.predict(user, body, this.history.match);
       if (route === "push")
         return subscribe(this.env, this.fans.sql, user.id, body);
+      if (route === "push/test") {
+        if (!this.fans.reserve("alert-test:" + user.id, Date.now()))
+          return error(429, "Please wait before sending another test alert.");
+        return testAlert(this.env, this.fans.sql, user.id, body);
+      }
       const parsed = z
         .object({ text: z.string().trim().min(1).max(240) })
         .safeParse(body);

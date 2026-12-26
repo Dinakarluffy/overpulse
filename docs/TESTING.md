@@ -2,7 +2,25 @@
 
 25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services.
 
-## Updated live release on 26 December
+## Voice, push and connection recovery on 26 December
+
+[OverPulse](https://overpulse.dinakarans862.workers.dev) served the tested assets in Cloudflare version `52710bbb-a6e6-4d43-a24d-1b3106f6879a`. Type checking, 76 unit tests, the production build, Worker dry-run and the cricket fan walkthrough passed.
+
+| Check | Evidence |
+|---|---|
+| Public mobile browser | At 360 px the page fit without horizontal overflow. An unavailable microphone showed guidance. A simulated transcript remained editable until submission. The service worker contained the test handler. The push key was configured and an unauthenticated test request returned 401. |
+| Lost update on HTTPS | Chrome withheld ball 6829 while the connection stayed open. The app recovered it via HTTP 682 ms after interception, tolerated the late original and continued with 6830. This is a recovery measurement with an induced stall. |
+| Isolated Chrome | `npm.cmd run device-test` covers denied microphone permission, no speech, network errors, cancellation, a late transcript and an editable question with a verified answer. Simulated notification permission required a user action. Opt-in, test, opt-out, cross-account denial, rate limiting and expired subscription cleanup passed. |
+| Background push | An isolated receiver caught signed, encrypted test and wicket requests. With the match tab closed, Chrome delivered synthetic push events to the installed worker. The test intercepted the notification title, body and tag at the display boundary. This caught an unsupported redirect option in the Worker request. Redirects now produce a failed send without following the target. |
+| Device checks still open | Speak into a physical microphone and check the resulting text. Verify a provider-delivered notification in the phone's tray with the tab closed. Follow [the device steps](../README.md#test-voice-and-wicket-alerts). |
+
+The isolated load check delivered 12 consecutive balls to each of 50 clients. All 600 receipts were within 19 ms at the conservative upper bound.
+
+**Public one-second target missed.** On this release, 50 WebSocket clients each received the same 40 consecutive balls in order. All 2,000 receipts matched the log and a separate connection replayed 170 events in order. The longest simulator interval was 2.501 s. Across the 50 measured connections there were 50 state frames including initialization.
+
+With 209 ms of clock uncertainty, 1,952 receipts were within a second at the upper bound, 23 were definitely late and 25 were inconclusive. Of the 23 late receipts, 22 arrived after synchronization. The upper bounds were 909 ms at p95 and 3,485 ms at maximum. The load test correctly returned a failure. The browser fallback cannot shorten raw socket delivery times. This sample and the earlier 100-ball run differ in duration and network conditions.
+
+## Earlier live release on 26 December
 
 [Open the match](https://overpulse.dinakarans862.workers.dev). The production HTML referenced the same JavaScript and CSS files as the tested build. The health endpoint, match snapshot and WebSocket handshake passed.
 

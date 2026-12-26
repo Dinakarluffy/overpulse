@@ -16,8 +16,8 @@ import {
   Predict,
   Rankings,
   type Session,
-  failure,
 } from "./Actions";
+import { Alerts } from "./Alerts";
 import { Tables, Feed, Hero, Stale, PreviousMatch } from "./Match";
 import type { User } from "../shared/api";
 import "./style.css";
@@ -61,7 +61,6 @@ function App() {
   }
   const [dialog, open] = useState("");
   const [alertOn, enable] = useState(false);
-  const [note, notify] = useState("");
   const offline = status !== "Live";
   const login = () => open("Fan account");
   const props = { session, offline, login };
@@ -80,45 +79,9 @@ function App() {
         })
         .catch(() => {});
   }, []);
-  async function alerts() {
-    try {
-      if (m?.local) {
-        notify(
-          "Background notifications are disabled in this local preview. You can still follow wickets in the live feed.",
-        );
-        open("Wicket alerts");
-        return;
-      }
-      if (!session) return login();
-      if (!("PushManager" in window) || !("serviceWorker" in navigator))
-        throw Error("Push notifications are unavailable in this browser.");
-      const { key } = await api<{ key: string }>(path + "/push");
-      if (!key) throw Error("Wicket alerts are unavailable.");
-      const reg = await navigator.serviceWorker.ready;
-      const prev = await reg.pushManager.getSubscription();
-      if (prev) {
-        await api(path + "/push", { ...prev.toJSON(), remove: true });
-        await prev.unsubscribe();
-        enable(false);
-        return;
-      }
-      if ((await Notification.requestPermission()) !== "granted")
-        throw Error("Allow notifications in your browser to receive alerts.");
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: key,
-      });
-      try {
-        await api(path + "/push", sub.toJSON());
-        enable(true);
-      } catch (e) {
-        await sub.unsubscribe();
-        throw e;
-      }
-    } catch (e) {
-      notify(failure(e));
-      open("Wicket alerts");
-    }
+  function alerts() {
+    if (!m?.local && !session) return login();
+    open("Wicket alerts");
   }
   return (
     <>
@@ -259,7 +222,7 @@ function App() {
       {dialog && (
         <Dialog title={dialog} close={() => open("")}>
           {dialog === "Wicket alerts" ? (
-            <p>{note}</p>
+            <Alerts local={!!m?.local} changed={enable} />
           ) : session ? (
             <>
               <p>Signed in as {session.user.name}</p>

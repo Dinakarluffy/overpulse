@@ -12,17 +12,27 @@ const subscription = z.object({
         s,
       ),
     ),
-  keys: z.object({ auth: z.string().max(150), p256dh: z.string().max(150) }),
+  keys: z.object({
+    auth: z.string().regex(/^[\w-]{22}$/),
+    p256dh: z.string().regex(/^[\w-]{87}$/),
+  }),
   remove: z.boolean().optional(),
 });
+// Reserve some subrequests for commentary and match summaries on Workers Free.
+const capacity = 40;
+export function pushEnabled(env: Env) {
+  return (
+    env.LOCAL_ONLY !== "true" &&
+    !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT)
+  );
+}
 export function subscribe(
   env: Env,
   sql: SqlStorage,
   uid: string,
   input: unknown,
 ) {
-  if (env.LOCAL_ONLY === "true" || !env.VAPID_PUBLIC_KEY)
-    return error(503, "Push disabled here");
+  if (!pushEnabled(env)) return error(503, "Push disabled here");
   const data = subscription.safeParse(input);
   if (!data.success) return error(400, "Unsupported subscription");
   if (data.data.remove)
@@ -31,52 +41,132 @@ export function subscribe(
       data.data.endpoint,
       uid,
     );
-  else
+  else {
+    const existing = sql
+      .exec(
+        "SELECT uid FROM subscriptions WHERE endpoint=?",
+        data.data.endpoint,
+      )
+      .toArray()[0];
+    if (
+      !existing &&
+      Number(sql.exec("SELECT count(*) AS n FROM subscriptions").one().n) >=
+        capacity
+    )
+      return error(
+        503,
+        "Wicket alerts are full for this free demo. Try again later.",
+      );
     sql.exec(
       "INSERT OR REPLACE INTO subscriptions VALUES(?,?,?)",
       data.data.endpoint,
       uid,
       JSON.stringify(data.data),
     );
+  }
   return Response.json({ ok: true });
 }
-export async function pushWicket(env: Env, sql: SqlStorage, b: Ball) {
-  const {
-    VAPID_PUBLIC_KEY: publicKey,
-    VAPID_PRIVATE_KEY: privateKey,
-    VAPID_SUBJECT: subject,
-  } = env;
-  if (env.LOCAL_ONLY === "true" || !privateKey || !publicKey || !subject)
-    return;
-  const rows = sql.exec("SELECT * FROM subscriptions LIMIT 40").toArray();
-  for (const row of rows) {
-    try {
-      const message = JSON.stringify({
-        text:
-          b.batter +
-          " out! " +
-          b.score.runs +
-          "/" +
-          b.score.wickets +
-          " · " +
-          b.score.overs +
-          " overs",
-        seq: b.seq,
-      });
-      const init = await buildPushPayload(
-        { data: message, options: { ttl: 60 } },
-        JSON.parse(String(row.details)),
-        { publicKey, privateKey, subject },
+type Registration = { endpoint: string; details: string };
+async function deliver(
+  env: Env,
+  sql: SqlStorage,
+  row: Registration,
+  data: string,
+) {
+  try {
+    const init = await buildPushPayload(
+      { data, options: { ttl: 60 } },
+      JSON.parse(row.details),
+      {
+        publicKey: env.VAPID_PUBLIC_KEY!,
+        privateKey: env.VAPID_PRIVATE_KEY!,
+        subject: env.VAPID_SUBJECT!,
+      },
+    );
+    const res = await fetch(row.endpoint, {
+      ...init,
+      // Never forward a signed push to a redirect target. A 3xx fails res.ok.
+      redirect: "manual",
+      signal: AbortSignal.timeout(4500),
+    });
+    await res.body?.cancel();
+    if (res.status === 404 || res.status === 410) {
+      sql.exec(
+        "DELETE FROM subscriptions WHERE endpoint=? AND details=?",
+        row.endpoint,
+        row.details,
       );
-      const res = await fetch(String(row.endpoint), {
-        ...init,
-        redirect: "error",
-        signal: AbortSignal.timeout(3000),
-      });
-      if ([404, 410].includes(res.status))
-        sql.exec("DELETE FROM subscriptions WHERE endpoint=?", row.endpoint);
-    } catch {
-      console.warn("Wicket notification unavailable");
+      return "expired";
     }
+    return res.ok ? "accepted" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+export async function testAlert(
+  env: Env,
+  sql: SqlStorage,
+  uid: string,
+  input: unknown,
+) {
+  if (!pushEnabled(env)) return error(503, "Push disabled here");
+  const parsed = z.object({ endpoint: z.string().max(1500) }).safeParse(input);
+  if (!parsed.success) return error(400, "Select this device first.");
+  const row = sql
+    .exec<Registration>(
+      "SELECT endpoint,details FROM subscriptions WHERE uid=? AND endpoint=?",
+      uid,
+      parsed.data.endpoint,
+    )
+    .toArray()[0];
+  if (!row)
+    return error(
+      404,
+      "No active alert for this account. Turn alerts off and on again.",
+    );
+  const result = await deliver(
+    env,
+    sql,
+    row,
+    JSON.stringify({
+      test: true,
+      text: "Test alert received. Wicket alerts are ready on this device.",
+    }),
+  );
+  if (result === "expired")
+    return error(410, "Subscription expired. Turn alerts off and on again.");
+  if (result === "failed")
+    return error(
+      502,
+      "The push service rejected the test or timed out. Please retry.",
+    );
+  return Response.json({ accepted: true });
+}
+export async function pushWicket(env: Env, sql: SqlStorage, b: Ball) {
+  if (!pushEnabled(env)) return;
+  const rows = sql
+    .exec<Registration>(
+      "SELECT endpoint,details FROM subscriptions LIMIT ?",
+      capacity,
+    )
+    .toArray();
+  const data = JSON.stringify({
+    text:
+      b.batter +
+      " out! " +
+      b.score.runs +
+      "/" +
+      b.score.wickets +
+      " · " +
+      b.score.overs +
+      " overs",
+    seq: b.seq,
+  });
+  for (let i = 0; i < rows.length; i += 4) {
+    const results = await Promise.all(
+      rows.slice(i, i + 4).map((row) => deliver(env, sql, row, data)),
+    );
+    if (results.includes("failed"))
+      console.warn("Wicket notification unavailable");
   }
 }

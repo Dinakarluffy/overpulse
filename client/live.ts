@@ -62,7 +62,80 @@ export function useLive() {
       rankingRevision = 0,
       attempt = 0,
       started = false,
-      last = Date.now();
+      last = performance.now(),
+      fallback: number | undefined;
+    // A long TCP stall can leave a socket open. Make one independent request
+    // for the missing balls after a late tick, never poll a healthy feed.
+    function armRecovery(s: WebSocket) {
+      clearTimeout(fallback);
+      if (!active || !navigator.onLine || document.hidden) return;
+      const from = cursor;
+      fallback = window.setTimeout(async () => {
+        if (
+          !active ||
+          ws !== s ||
+          s.readyState !== WebSocket.OPEN ||
+          from !== cursor ||
+          document.hidden
+        )
+          return;
+        try {
+          const { balls } = await api<{ balls: Ball[] }>(
+            path + "/balls?since=" + from,
+          );
+          if (
+            !active ||
+            ws !== s ||
+            from !== cursor ||
+            !balls.length ||
+            !current
+          )
+            return;
+          // Let the authoritative snapshot handle innings boundaries.
+          if (
+            balls.some(
+              (b) =>
+                b.cycle !== current!.cycle || b.innings !== current!.innings,
+            )
+          ) {
+            s.close();
+            return;
+          }
+          for (const ball of balls) {
+            if (!applyBall(ball)) {
+              s.close();
+              return;
+            }
+          }
+        } catch {
+          // The independent watchdog still reconnects an unresponsive socket.
+        }
+      }, 2950);
+    }
+    function applyBall(b: Ball) {
+      if (!current || current.ended || !current.overLog || b.seq !== cursor + 1)
+        return false;
+      const { match: next } = advance(current, b, Date.parse(b.occurredAt));
+      if (
+        next.score.runs !== b.score.runs ||
+        next.score.legalBalls !== b.score.legalBalls ||
+        next.score.wickets !== b.score.wickets ||
+        b.innings !== next.innings ||
+        b.cycle !== next.cycle
+      ) {
+        started = false;
+        return false;
+      }
+      cursor = b.seq;
+      snapshot({
+        ...current,
+        ...next,
+        score: b.score,
+        recent: [...current.recent, b].slice(-18),
+        predictionTarget: eligible(next),
+      });
+      return true;
+    }
     function snapshot(m: View) {
       current = m;
       inningsStart = m.startSeq;
@@ -102,6 +175,7 @@ export function useLive() {
     }
     function reconnect() {
       if (!active) return;
+      clearTimeout(fallback);
       clearTimeout(timer);
       setStatus(navigator.onLine ? "Reconnecting" : "Offline");
       if (navigator.onLine)
@@ -148,49 +222,33 @@ export function useLive() {
             cursor,
         ));
         let ready = false;
-        last = Date.now();
+        last = performance.now();
         s.onmessage = (e) => {
           if (!active || ws !== s || e.data === "pong") return;
           const item = JSON.parse(e.data);
           if (item.type === "ball") {
-            if (item.seq <= cursor) return;
+            last = performance.now();
+            if (item.seq <= cursor) {
+              if (ready && item.seq === cursor) armRecovery(s);
+              return;
+            }
             if (item.seq !== cursor + 1) {
               s.close();
               return;
             }
-            cursor = item.seq;
-            last = Date.now();
             // Replay ends in a canonical state. Don't flash intermediate scores.
             // During a rolling deployment an older room sends the entire state
             // after every ball and has no over log for incremental updates.
             if (!ready || !current?.overLog || current.ended) {
+              cursor = item.seq;
               feed((old) => [...old, item].slice(-250));
               return;
             }
-            const b: Ball = item;
-            const { match: next } = advance(
-              current,
-              b,
-              Date.parse(b.occurredAt),
-            );
-            if (
-              next.score.runs !== b.score.runs ||
-              next.score.legalBalls !== b.score.legalBalls ||
-              next.score.wickets !== b.score.wickets ||
-              b.innings !== next.innings ||
-              b.cycle !== next.cycle
-            ) {
-              started = false;
+            if (!applyBall(item)) {
               s.close();
               return;
             }
-            snapshot({
-              ...current,
-              ...next,
-              score: b.score,
-              recent: [...current.recent, b].slice(-18),
-              predictionTarget: eligible(next),
-            });
+            armRecovery(s);
           }
           if (item.type === "state") {
             if (item.snapshot.lastSeq !== cursor) {
@@ -198,7 +256,8 @@ export function useLive() {
               return;
             }
             snapshot(item.snapshot);
-            last = Date.now();
+            last = performance.now();
+            armRecovery(s);
             if (!ready) {
               sync();
               setStatus("Live");
@@ -288,13 +347,24 @@ export function useLive() {
       void start();
     };
     const watchdog = window.setInterval(() => {
-      if (ws && Date.now() - last > 9000) ws.close();
-    }, 3000);
+      if (ws && performance.now() - last > 5300) ws.close();
+    }, 500);
+    const visible = () => {
+      if (
+        !document.hidden &&
+        ws?.readyState === WebSocket.OPEN &&
+        performance.now() - last > 3100
+      )
+        ws.close();
+    };
+    document.addEventListener("visibilitychange", visible);
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     void start();
     return () => {
       active = false;
+      clearTimeout(fallback);
+      document.removeEventListener("visibilitychange", visible);
       ws?.close();
       clearTimeout(timer);
       clearInterval(watchdog);

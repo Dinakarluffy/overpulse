@@ -53,6 +53,12 @@ The local development command pauses automatic Gemini work while there are no co
 4. Disconnect a tab for a few deliveries and reconnect. Try an offline refresh after the service worker has installed. The saved score shows a stale timestamp and actions that require the server are unavailable.
 5. Inspect [health](http://127.0.0.1:8787/api/health), [the current snapshot](http://127.0.0.1:8787/api/matches/demo) or [ordered delivery history](http://127.0.0.1:8787/api/matches/demo/balls?since=0). The WebSocket path is `/ws?matchId=demo&since=<last received sequence>`.
 
+## Test voice and wicket alerts
+
+- In [OverPulse](https://overpulse.dinakarans862.workers.dev), open **Ask the match**, tap the microphone and say “Who is on strike?” Check the transcript, edit it if needed and press the arrow. A second tap while listening cancels input.
+- Sign in, tap the bell, choose **Enable wicket alerts** and allow notifications. Choose **Send test alert** and check the notification tray. Close the match tab, leave the browser running and wait for a wicket. Tap the notification to return to the match. The simulated match loops, so use **Turn off alerts** when finished.
+- Run `npm.cmd run device-test` to repeat the isolated checks in Chrome with synthetic speech and a private push receiver. This leaves personal permissions alone. The normal local preview keeps outbound Web Push disabled.
+
 ## Code map
 
 | Question | Start here |

@@ -17,7 +17,7 @@ The [implementation plan](implementation.md) maps the design to Accio's scoring 
 | M6 | All 56 deliveries across three measured windows received fresh Granite selections. A Gemini paraphrase matched the stored score. | The deployed binding supplied 246 fresh lines in the first public match. Wording can repeat. Full-day coverage remains unverified. |
 | M7 | Chrome mobile widths, desktop, dialog keyboard dismissal and offline scorecard reload passed. | Physical-device and screen-reader review |
 | G1 and G2 | Single match owner. No two-instance Redis service. A real Gemini response selected three distinct highlights from a test innings. | No Redis claim. A separate summary request timed out. |
-| Bonus | Offline reload passed. Simulated speech transcription filled an editable question. Push has a local disabled state. | Real microphone, installability on devices and background push delivery |
+| Bonus | Offline reload passed. Simulated speech filled an editable question. With the match tab closed, Chrome's installed service worker handled test and wicket events. A private receiver captured signed, encrypted requests. | Real microphone recognition, installation and delivery from a public push provider to a device notification tray |
 
 ### Live verification targets
 
@@ -54,7 +54,7 @@ flowchart TD
     Fan <--> Cache[("IndexedDB and cached shell")]
 ```
 
-The match object verifies signed bearer credentials before protected actions and ignores client-supplied roles. It owns sequence allocation, prediction eligibility and the score. It never waits on a model call inside a delivery transaction. The [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) stores small session attachments. Anonymous viewers do not invoke the identity object.
+The match object verifies signed bearer credentials before protected actions and ignores client-supplied roles. It owns sequence allocation, prediction eligibility and the score. It never waits on a model call inside a delivery transaction. The [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) retains live connections. A temporary set excludes sockets that are still receiving replay. Anonymous viewers do not invoke the identity object.
 
 ## Free tier capacity
 
@@ -166,7 +166,7 @@ The browser merges historical deliveries only for the current innings and up to 
 
 ## M3 · Ordered replay and fan-out
 
-The server publishes each committed ball immediately. The React client applies the same [scoring function](shared/scoring.ts) as the server and checks runs, wickets, innings and legal count against the ball. A mismatch triggers a fresh snapshot. Full state is sent at the end of replay, on the first and last delivery of an innings and at five-over checkpoints. A separate commentary event is keyed by sequence. Network delay can still exceed one second even when the simulator meets its cadence.
+The server publishes each committed ball immediately. The React client applies the same [scoring function](shared/scoring.ts) as the server and checks runs, wickets, innings and legal count against the ball. A mismatch triggers a fresh snapshot. Full state is sent at the end of replay and on the first and last delivery of an innings. A separate commentary event is keyed by sequence. Network delay can still exceed one second even when the simulator meets its cadence.
 
 The current checkpoint contains over totals, partnership balls and fall of wickets. A single `previous_match` row stores the last completed pair of scorecards. Upgrades reconstruct missing statistics from the original events. The previous result remains visible through the next match. These cards are included in public offline snapshots.
 
@@ -176,22 +176,22 @@ sequenceDiagram
     participant H as WebSocket hub
     participant D as SQLite blocks
     F->>H: subscribe since 100
-    H->>H: register buffering connection
+    H->>H: exclude socket from live broadcasts
     H->>D: capture committed high water mark
     D-->>H: 110
     H->>D: read 101 through 110 ordered
-    H->>H: queue incoming 111 while replaying
+    H->>D: commit incoming 111 during replay
     H-->>F: 101 through 110
-    H-->>F: drain 111 in order
+    H->>D: read new deliveries after 110
+    H-->>F: 111 then current state
     H->>H: switch to live synchronously
     H-->>F: 112 onward
 ```
 
 - **First visit.** Obtain a snapshot and open the socket with its `lastSeq`. A ball committed between these operations belongs to replay. A client explicitly requesting zero receives the full history.
-- **Replay.** Register the buffering subscriber before reading the high-water mark. Read ordered chunks through that fixed boundary. Ignore duplicate sequences and repair gaps from SQLite. Drain the buffer and switch mode without an asynchronous gap. A single ordered sender owns each socket.
-- **Backpressure.** Stream long history reads in bounded chunks, including REST's single JSON array. Never silently cap `since=0`. Pause replay while the write queue drains. Disconnect a persistently slow client with a retryable close code so it can reconnect from its last applied sequence.
-- **Client recovery.** Save the score and last contiguous sequence together. Ignore events at or below the cursor. On a jump, buffer newer events and fetch the missing range. Reconnect with exponential backoff and jitter. Show last update and reconnect status. Never present stale data as live.
-- **Object recovery.** Restore socket mode and cursor from attachments on wake. Resume from durable blocks after an interruption. On closed connections the client requests its last contiguous sequence. A reconnecting viewer must never see a newer live ball before the missing range.
+- **Replay.** Register the socket in a replay set before the first read. Read ordered batches of at most 64 balls and yield for 25 ms between batches. The durable log also holds balls committed during replay. Once caught up, send the state and remove the socket from the set without yielding. A failed send or gap closes the connection for another replay.
+- **Client recovery.** A visible tab checks `/balls?since=` once after 2.95 s of silence against a 2.5 s cadence. It applies only contiguous, verified deliveries from the same innings. A late duplicate is ignored. A gap, change of innings during recovery, or socket silence beyond 5.3 s triggers reconnect with backoff and jitter. This protects the displayed score. It cannot guarantee a one-second WebSocket arrival.
+- **Object recovery.** On wake, previously live sockets resume receiving broadcasts. The replay promise keeps the object active during catch-up. If a connection closes, the client supplies its last contiguous sequence again.
 - **G1 experiment.** For a separate local exercise, run one simulator, Redis and two Node WebSocket hubs. Subscribe both hubs to one channel and compare deliveries from clients on separate ports. Interrupt one hub and replay from the source. A local success is documented only as a local result.
 
 ## M4 · Prediction locking and scoring
@@ -238,8 +238,9 @@ Use local checks for obvious abuse followed by Gemini classification for remaini
 - Keep score, wickets, overs, run rate, current batters, bowler, chase target and recent balls readable at 360px. Label the match simulated. Put commentary, scorecard, predictions, rankings, chat and Ask within easy reach. Use a second column on wider screens.
 - Show loading, empty, retry, reconnect, expired login, AI pending, locked, moderated and rate-limited states. Use semantic controls, keyboard focus, labelled inputs, accessible contrast, text beyond colour, reduced motion and polite concise score announcements. Do not steal focus or auto-scroll while a fan reads older messages.
 - Cache a versioned app shell and last public scorecard in IndexedDB. On offline reload show the timestamp, disable writes and reconcile on reconnect. Never cache auth responses or tokens. Keep live HTTP reads network-first.
-- Add voice input only after a user action, show an editable transcript and keep text available after denial or unsupported recognition. Test with a real microphone.
-- Ask for notification permission only on opt-in. Validate and store subscriptions, queue one push per wicket and subscription, deduplicate by sequence, open the match on tap and remove expired or unsubscribed endpoints. Verify with the tab closed on a supported device.
+- **Voice.** A tap starts browser speech recognition in Indian English. It stops on cancellation, timeout (15 seconds), a hidden tab or loss of connectivity. The fan can edit the transcript before pressing send. Browser recognition may use an external speech service. Text still works if recognition is unavailable or permission is denied.
+- **Wicket alerts.** A signed-in fan opts in from the bell. The browser registers a subscription through `POST /api/matches/demo/push`. The demo accepts up to 40 endpoints. The server sends signed, encrypted notifications in groups of four after a wicket, without holding up the score. A 404 or 410 from the provider removes the expired record. The service worker tags alerts by sequence and opens or focuses the match on a tap.
+- **Test delivery.** `POST /api/matches/demo/push/test` sends a fixed test message only to a subscription registered for this user and endpoint. The limit is five attempts per ten seconds per account. A successful response means the push service accepted the request. Device settings can still prevent display.
 
 ## Operations and walkthrough
 
