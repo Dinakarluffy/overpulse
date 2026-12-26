@@ -1,6 +1,33 @@
 # Verification record
 
-25 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0 · local app. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured Gemini API key. No public deployment.
+25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0 · local app. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services. No public deployment.
+
+## OverPulse release rehearsal
+
+The brief uses the name Krikbuzz Live. The renamed app keeps the `demo` identifier, HTTP contract and WebSocket event types. The tab title, header, install manifest and notification title now use OverPulse. Internal browser storage and token identifiers were retained for compatibility.
+
+| Check | Observed locally |
+|---|---|
+| Fan walkthrough | Chrome widths from 320 to 1360 px. Tested signup, short password, sign out, wrong-password recovery, login, long display name, account ID, scorecard, full commentary, prediction lock, chat rejection, safe two-tab chat, standings and offline reload. |
+| Interrupted connection | The signed-in fan lost the socket for 8.2 seconds. The browser reconnected from delivery 473 and received four missed deliveries in order. A separate offline reload restored a read-only scorecard. Reloading clears the in-memory login. |
+| Touch-mode questions | At delivery 996, typing “which teams are playing” returned India vs Australia and the batting team. The app also identified the bowler, the remaining overs and the format, and declined to name a future winner. A separate chase test named Australia as the batting team. Earlier highlights were labeled with the previous match and team. |
+| Race and scoring | Twenty requests for one fan and over produced one success and nineteen conflicts. In the later settlement test the 6–10 bucket earned three points for an 18-run over. Late picks were rejected. |
+| Role and failure checks | A fan could not simulate a ball. Grant and revocation checks passed. During a simulated 3.8-second model outage, the longest gap across six balls was 2,516 ms. |
+| Release checks | TypeScript, 61 unit tests, production build and Wrangler dry run passed. Dummy credentials verified production key generation, isolation from local admin access and preservation on a repeated preparation. Wrangler packaged seven assets, two Durable Object classes and an AI binding. |
+
+**Failures found during the walkthrough.** An earlier model prompt mistook a scoring-leader paraphrase for the batting pair. The Gemini classifier now separates the intents and uses an enum. On retest it identified A. Rao with 85 runs at delivery 798, matching the sum of stored runs. A later highlights timeout interrupted the capped live suite. The app withheld unreviewed chat. Repeating the suite with the same cap returned five HTTP 200 responses from Gemini, four fresh commentary selections, three distinct highlights, a verified answer and chat statuses of 201 and 422.
+
+The browser suite and the contract test originally exhausted the same loopback question allowance. The contract now verifies rejection of the sixth rapid question and waits for the window to expire. Both passed in sequence. See [deployment and public checks](DEPLOYMENT.md).
+
+**Mobile prediction check.** A separate guest selected 6–10, opened signup from the lock button and entered the second over of the chase. The live leaderboard marked the fan's own row and showed three points. Summing the six legal deliveries and extras independently gave four runs. The same three points appeared in the match view after navigating back.
+
+### Timing checks on 26 December
+
+A development reload during an early trial cut off the test sockets after delivery 58. Stored history continued. Subsequent trials used the fixed built Worker. Another 50-client run received all 5,000 deliveries with 230 events on the replay socket, but 796 raw wall-clock measurements were negative, down to −10 ms. That run failed its timing assertion. All 100 balls in that window (968–1067) had a stored fresh Granite selection.
+
+The current load test uses a monotonic client clock. It brackets the match server timestamp with the local send and receive times for three uncached snapshots before and after the run. The tightest round trip on each side provides an offset interval, allowing 1 ms for timestamp precision. The combined envelope covers the observed clock drift. Assuming the offset stays inside this envelope, the earliest plausible creation time gives the **upper bound** for each delay. The run rejects excessive uncertainty, any receipt before that earliest time, any upper bound of 1,000 ms or more, or any gap above 3,000 ms. Raw wall-clock diagnostics remain in the log. A short isolated trial recorded all 500 receipts and a 42.03 ms maximum upper bound.
+
+**Final AI-enabled run passed.** Fifty fans received 100 successive deliveries each, for 5,000 receipts matching REST history. The additional replay connection returned 230 ordered events. The calibrated p95 upper bound was 39.79 ms and the maximum upper bound was 59.42 ms with 11.83 ms of clock uncertainty. The longest creation interval was 2,539 ms. Raw wall differences were 3–54 ms with no negative readings. The stored 100-ball sample had fresh Granite selections throughout. This is loopback evidence. Repeat the checks against the actual public URL.
 
 ## Stage results
 
@@ -56,7 +83,7 @@ Earlier runs exposed incomplete commentary (2 of 4 fresh lines) and intermittent
 
 Run `npm.cmd run gemini-test` for the isolated fixture version. To opt into up to five real Google requests, run `npm.cmd run gemini-test -- --live` with the key configured locally. The disposable Worker has independent counters, so the preview's daily cap does not include these calls. All real calls consume provider quota. Close other viewers to conserve quota. The local preview skips automatic Gemini work while no WebSocket viewers are connected.
 
-### Realtime and scoring evidence
+### Earlier realtime and scoring evidence
 
 | Run | Live clients | New deliveries each | Receipts | p95 | Maximum delay | Longest ball gap |
 |---|---:|---:|---:|---:|---:|---:|

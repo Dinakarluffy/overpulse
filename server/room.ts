@@ -219,7 +219,13 @@ export class MatchRoom extends DurableObject<Env> {
       return Response.json({ status: "ok" });
     }
     if (path === "/api/matches") return Response.json({ matches: [m] });
-    if (path === "/api/matches/demo") return Response.json(this.snapshot());
+    if (path === "/api/matches/demo")
+      return Response.json(this.snapshot(), {
+        headers: {
+          "X-Match-Time-Ms": String(Date.now()),
+          "Cache-Control": "no-store",
+        },
+      });
     const route = path.replace(/^\/api\/matches\/demo\//, "");
     if (route === "leaderboard")
       return Response.json({ leaderboard: this.fans.ranks(m.cycle) });

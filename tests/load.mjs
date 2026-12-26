@@ -5,9 +5,35 @@ const size = Number(process.env.CLIENTS || 50),
   count = Number(process.env.BALLS || 100);
 const snapshot = async () =>
   await (await fetch(base + "/api/matches/demo")).json();
+// The server stamped its response sometime between the local send and receive.
+// Bound the offset from the same clock that stamps balls. A one-millisecond
+// allowance accounts for integer server timestamps. Never assume equal paths.
+async function clockWindow() {
+  const samples = [];
+  for (let i = 0; i < 3; i++) {
+    const sent = performance.now();
+    const response = await fetch(base + "/api/matches/demo", {
+      cache: "no-store",
+    });
+    const received = performance.now();
+    const server = Number(response.headers.get("X-Match-Time-Ms"));
+    await response.arrayBuffer();
+    assert.ok(
+      response.ok && Number.isSafeInteger(server) && server > 0,
+      "Missing match clock",
+    );
+    samples.push({
+      low: sent - server - 1,
+      high: received - server + 1,
+      rtt: received - sent,
+    });
+  }
+  return samples.sort((a, b) => a.rtt - b.rtt)[0];
+}
 const sleep = (n) => new Promise((r) => setTimeout(r, n));
 const start = await snapshot();
 await sleep(5600);
+const before = await clockWindow();
 const now = await snapshot();
 assert.ok(now.lastSeq >= start.lastSeq + 2, "Idle alarm stopped");
 const clients = [],
@@ -24,9 +50,7 @@ function connect(since, feed, measure = false) {
     if (b.type !== "ball") return;
     if (measure && feed.length < count) {
       latencies.push(Date.now() - Date.parse(b.occurredAt));
-      measured.push(
-        performance.timeOrigin + performance.now() - Date.parse(b.occurredAt),
-      );
+      measured.push(performance.now() - Date.parse(b.occurredAt));
     }
     feed.push(b.seq);
   });
@@ -43,6 +67,16 @@ const deadline = Date.now() + count * 3000 + 7000;
 while (Date.now() < deadline && live.some((arr) => arr.length < count))
   await sleep(100);
 clients.forEach((c) => c.close());
+const after = await clockWindow();
+// Use the entire envelope of both probes to include observed clock drift.
+// Earliest possible delivery creation gives the largest possible delay.
+const earliest = Math.min(before.low, after.low);
+const latest = Math.max(before.high, after.high);
+const uncertainty = latest - earliest;
+assert.ok(
+  uncertainty < 1000,
+  "Clock calibration too uncertain to verify the SLA",
+);
 const { balls } = await (
   await fetch(
     base + "/api/matches/demo/balls?since=" + Math.max(0, now.lastSeq - 130),
@@ -65,6 +99,7 @@ assert.deepEqual(
 );
 latencies.sort((a, b) => a - b);
 measured.sort((a, b) => a - b);
+const upper = measured.map((t) => t - earliest);
 const window = balls.filter((b) => b.seq >= now.lastSeq && b.seq <= seq.at(-1));
 const gaps = window
   .slice(1)
@@ -73,17 +108,25 @@ console.log({
   size,
   count,
   receipts: latencies.length,
-  min: latencies[0],
-  negatives: latencies.filter((t) => t < 0).length,
-  performanceClockRange: [measured[0], measured.at(-1)],
-  p95: latencies[Math.ceil(latencies.length * 0.95) - 1],
-  max: latencies.at(-1),
+  rawWallRange: [latencies[0], latencies.at(-1)],
+  rawWallNegatives: latencies.filter((t) => t < 0).length,
+  clockUncertaintyMs: uncertainty,
+  minUpperMs: upper[0],
+  p95UpperMs: upper[Math.ceil(upper.length * 0.95) - 1],
+  maxUpperMs: upper.at(-1),
   longestGap: Math.max(...gaps),
   replay: replay.length,
 });
 assert.equal(latencies.length, size * count);
 assert.ok(Math.max(...gaps) <= 3000);
-assert.ok(latencies.at(-1) < 1000 && latencies[0] >= 0);
+assert.ok(
+  upper[0] >= 0,
+  "Receipt predates even the earliest calibrated creation time",
+);
+assert.ok(
+  upper.at(-1) < 1000,
+  "Cannot verify every delivery within one second",
+);
 console.log(
-  "PASS same-machine timestamps, idle progress, REST, replay and ordered fan-out",
+  "PASS calibrated sub-second delivery, idle progress, REST, replay and ordered fan-out",
 );
