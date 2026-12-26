@@ -4,7 +4,7 @@ import { once } from "node:events";
 export const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 export const wsUrl = base.replace(/^http/, "ws") + "/ws?matchId=demo&since=";
 const get = async (p) => (await fetch(base + p)).json();
-assert.match(await (await fetch(base)).text(), /Krikbuzz Live/);
+assert.match(await (await fetch(base)).text(), /<title>OverPulse/);
 assert.deepEqual(await get("/api/health"), { status: "ok" });
 assert.equal((await get("/api/matches")).matches[0].id, "demo");
 const snapshot = await get("/api/matches/demo");

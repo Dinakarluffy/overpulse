@@ -213,7 +213,12 @@ export function Predict({
         {target ? (
           <>
             How many runs in <b>over {target.over}</b>
-            {target.innings !== m.innings ? " of the chase" : ""}?
+            {target.cycle !== m.cycle
+              ? " of the next match"
+              : target.innings !== m.innings
+                ? " of the chase"
+                : ""}
+            ?
           </>
         ) : (
           "Next innings coming up"
@@ -288,6 +293,11 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
     [listening, listen] = useState(false);
   const speech = useRef<Speech | null>(null);
   useEffect(() => () => speech.current?.stop(), []);
+  function updateQuestion(value: string) {
+    edit(value);
+    show("");
+    fail("");
+  }
   function voice() {
     if (listening) {
       speech.current?.stop();
@@ -301,7 +311,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
     }
     const input = (speech.current = new Recognizer());
     input.lang = "en-IN";
-    input.onresult = (e) => edit(e.results[0][0].transcript);
+    input.onresult = (e) => updateQuestion(e.results[0][0].transcript);
     input.onend = () => listen(false);
     input.onerror = () => {
       listen(false);
@@ -318,9 +328,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
   async function ask(question: string) {
     if (!question.trim() || busy || offline) return;
     pending(true);
-    edit(question);
-    show("");
-    fail("");
+    updateQuestion(question);
     try {
       const r = await api<{ answer: string; asOf: number }>(path + "/ask", {
         question,
@@ -340,7 +348,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
       </h2>
       <p>
         {ai
-          ? "Gemini · Verified match stats"
+          ? "Match stats · Gemini helps with questions"
           : "Answers from recorded deliveries"}
       </p>
       <form
@@ -352,15 +360,17 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
       >
         <input
           aria-label="Match question"
+          readOnly={busy}
           maxLength={200}
           value={q}
-          onChange={(e) => edit(e.target.value)}
+          onChange={(e) => updateQuestion(e.target.value)}
           placeholder={listening ? "Listening…" : "Ask a question…"}
         />
         <button
           className={"icon " + (listening ? "record" : "")}
           type="button"
           aria-label="Voice question"
+          disabled={busy || offline}
           onClick={voice}
         >
           <Mic />
@@ -370,7 +380,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
         </button>
       </form>
       <div className="prompts">
-        {["Top scorer", "Run rate", "Last over"].map((s) => (
+        {["Teams", "Top scorer", "Run rate", "Last over"].map((s) => (
           <button
             key={s}
             disabled={busy || offline}

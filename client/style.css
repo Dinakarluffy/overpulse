@@ -122,6 +122,7 @@ header {
 }
 .brand span {
   color: var(--blue);
+  margin-left: -4px;
 }
 nav,
 .tabs {
@@ -661,6 +662,17 @@ dialog {
 }
 .dialog-body {
   padding: 26px;
+  overflow-wrap: anywhere;
+}
+.dialog-body summary {
+  cursor: pointer;
+  color: var(--gray);
+}
+.dialog-body details {
+  margin-bottom: 18px;
+}
+.dialog-body code {
+  user-select: all;
 }
 dialog::backdrop {
   background: #08173790;
@@ -767,6 +779,10 @@ dialog::backdrop {
   .account {
     font-size: 13px;
     padding: 8px 13px;
+    max-width: calc(100% - 160px);
+  }
+  .account svg {
+    flex: none;
   }
   nav {
     order: 3;
@@ -959,6 +975,13 @@ dialog::backdrop {
   .rates {
     font-size: 10px;
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100vw - 210px);
+    row-gap: 1px;
+  }
+  .rates span {
+    white-space: nowrap;
   }
   .rates b {
     font-size: 11px;

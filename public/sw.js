@@ -1,4 +1,4 @@
-const VERSION = "krikbuzz-1";
+const VERSION = "overpulse-1";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -43,7 +43,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("push", (e) => {
   const data = e.data.json();
   e.waitUntil(
-    self.registration.showNotification("Wicket! · Krikbuzz", {
+    self.registration.showNotification("Wicket! · OverPulse", {
       body: data.text,
       tag: "wicket-" + data.seq,
       icon: "/icon.svg",

@@ -49,7 +49,12 @@ await check(429, game + "/chat", { text: "Too many" }, token);
 const { answer } = await check(200, game + "/ask", {
   question: "Who is the top scorer?",
 });
-assert.match(answer, /runs|yet/);
+assert.match(answer, /\bruns?\b|yet/);
+assert.match(
+  (await check(200, game + "/ask", { question: "which teams are playing" }))
+    .answer,
+  /India vs Australia/,
+);
 assert.match(
   (await check(200, game + "/ask", { question: "Will it rain tomorrow?" }))
     .answer,
@@ -80,6 +85,12 @@ assert.equal(
 );
 assert.ok(!events.some((e) => e.message?.text.includes("idiot")));
 socket.close();
+// Ask is limited per address, so the next browser run shares this same window.
+// Exercise the boundary, then leave the test origin ready for a new fan.
+for (let i = 0; i < 2; i++)
+  await check(200, game + "/ask", { question: "Score?" });
+await check(429, game + "/ask", { question: "Score?" });
+await new Promise((resolve) => setTimeout(resolve, 10100));
 console.log(
   "PASS validation, auth, roles, abuse, rolling limit, chat fan-out, Q&A, 20-way prediction race",
 );

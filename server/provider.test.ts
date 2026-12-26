@@ -26,6 +26,7 @@ it("preserves Gemini capacity for paraphrases and moderation", async () => {
   const { provider, ai } = setup();
   expect(await ai.intent("Who is the top scorer?")).toBe("leader");
   expect(await ai.intent("What is the current score?")).toBe("score");
+  expect(await ai.intent("which teams are playing")).toBe("teams");
   expect(provider).not.toHaveBeenCalled();
 });
 it.each([100, 500])(
@@ -112,6 +113,12 @@ it("allows only a supported intent and fails closed on a malformed moderation ve
     )
     .mockResolvedValueOnce(response({ allowed: "yes" }));
   expect(await ai.intent("Who scored most?")).toBe("leader");
+  const schema = JSON.parse(provider.mock.calls[0][1].body).generationConfig
+    .responseSchema;
+  expect(schema.required).toEqual(["intent"]);
+  expect(schema.properties.intent.enum).toEqual(
+    expect.arrayContaining(["leader", "batting", "unsupported"]),
+  );
   expect(await ai.moderate("Great shot")).toBeNull();
 });
 it("resolves exactly three selected highlights against a frozen scorecard", async () => {

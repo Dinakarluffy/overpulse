@@ -95,11 +95,11 @@ function App() {
         <div className="wrap bar">
           <button
             className="brand"
-            aria-label="Krikbuzz home"
+            aria-label="OverPulse home"
             onClick={() => page("Overview")}
           >
             <img src="/icon.svg" alt="" />
-            krikbuzz<span>live</span>
+            Over<span>Pulse</span>
           </button>
           <nav aria-label="Main">
             {(
@@ -166,9 +166,13 @@ function App() {
                 {tab === "Leaderboard" && (
                   <Rankings ranks={ranks} id={session?.user.id} />
                 )}
-                {m.summary && (
+                {m.summary && m.summaryCycle && (
                   <article className="panel">
-                    <h2>Innings highlights</h2>
+                    <h2>
+                      {m.summaryCycle !== m.cycle ? "Previous match · " : ""}
+                      {m.summaryInnings === 1 ? "India" : "Australia"}{" "}
+                      highlights
+                    </h2>
                     {m.summary.map((s) => (
                       <p key={s}>{s}</p>
                     ))}
@@ -221,6 +225,10 @@ function App() {
           ) : session ? (
             <>
               <p>Signed in as {session.user.name}</p>
+              <details>
+                <summary>Account ID</summary>
+                <code>{session.user.id}</code>
+              </details>
               <button
                 className="primary"
                 onClick={() => {

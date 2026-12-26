@@ -105,6 +105,8 @@ export type Snapshot = Match & {
   recent: Ball[];
   predictionTarget: Target | null;
   summary?: string[];
+  summaryCycle?: number;
+  summaryInnings?: number;
 };
 export function nextInnings(m: Match) {
   return m.innings === 1

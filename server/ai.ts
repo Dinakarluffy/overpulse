@@ -4,6 +4,12 @@ import { z } from "zod";
 import type { Env } from "./index";
 
 const intents = [
+  "teams",
+  "battingTeam",
+  "bowlingTeam",
+  "currentBowler",
+  "ballsLeft",
+  "format",
   "leader",
   "score",
   "sixes",
@@ -26,7 +32,10 @@ export function localIntent(input: string): Intent {
   const q = input
     .toLowerCase()
     .trim()
-    .replace(/[?!.]+$/g, "");
+    .replace(/[?!.]+$/g, "")
+    .replace(/’/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
   if (
     /\d|ignore|invent|yesterday|forecast|speed|weather|will|career|tomorrow|predict|instructions|ipl|who won|powerplay/.test(
       q,
@@ -34,6 +43,27 @@ export function localIntent(input: string): Intent {
   )
     return "unsupported";
   const tests: [RegExp, Intent][] = [
+    [
+      /^(teams|team names|who('s| is| are) playing|(which|what) (two )?teams? (are |is )?playing|who are the (two )?teams|what are the team names)( today| now| right now| in this match)?$/,
+      "teams",
+    ],
+    [/^(which|what) team is (currently )?batting( now)?$/, "battingTeam"],
+    [
+      /^(which|what) team is (currently )?(bowling|fielding)( now)?$/,
+      "bowlingTeam",
+    ],
+    [
+      /^(who('s| is) (currently )?bowling|current bowler|who is the (current )?bowler)( now)?$/,
+      "currentBowler",
+    ],
+    [
+      /^(how many )?(balls|overs) (are )?(left|remaining)( in (the|this) innings)?$/,
+      "ballsLeft",
+    ],
+    [
+      /^(match format|what (is the )?(match )?format( is this)?|how many overs (per innings|in this match))$/,
+      "format",
+    ],
     [
       /^(who (is |has |scored |leads |has scored )?(the )?(current )?(top scor(er|ing)|highest scor(er|ing)|most runs|highest runs)|top scor(er|ing)|highest scorer|who is leading (the )?scoring)( so far| right now| in this innings)?$/,
       "leader",
@@ -75,10 +105,45 @@ export function localIntent(input: string): Intent {
   return tests.find(([re]) => re.test(q))?.[1] ?? "unsupported";
 }
 export const refusal =
-  "I can’t verify that from the recorded deliveries. Ask about this innings’ score, top scorer or run rate.";
+  "I can’t verify that from this match. Try asking about the teams, score or top scorer.";
+const teamNames = { IND: "India", AUS: "Australia" };
+const quantity = (value: number, unit: string) =>
+  value + " " + unit + (value === 1 ? "" : "s");
 export function answer(key: Intent, m: Match, b?: Ball) {
   const s = m.score;
   switch (key) {
+    case "teams": {
+      const first = m.innings === 1 ? m.team : m.opponent;
+      const second = m.innings === 1 ? m.opponent : m.team;
+      const match = teamNames[first] + " vs " + teamNames[second] + " · T20.";
+      return (
+        match + " " + (m.ended ? m.result : teamNames[m.team] + " are batting.")
+      );
+    }
+    case "battingTeam":
+      return m.ended ? m.result : teamNames[m.team] + " are batting.";
+    case "bowlingTeam":
+      return m.ended ? m.result : teamNames[m.opponent] + " are bowling.";
+    case "currentBowler":
+      return m.ended
+        ? m.result
+        : m.bowlers[m.bowler].name +
+            " is bowling for " +
+            teamNames[m.opponent] +
+            ".";
+    case "ballsLeft": {
+      if (m.ended) return m.result;
+      const left = 120 - s.legalBalls;
+      const whole = Math.floor(left / 6),
+        part = left % 6;
+      const overs = quantity(whole, "over");
+      const balls = quantity(part, "ball");
+      const time =
+        whole && part ? overs + " and " + balls : whole ? overs : balls;
+      return time + " left in this innings.";
+    }
+    case "format":
+      return "This is a simulated T20 match, with up to 20 overs per side.";
     case "score":
       return (
         m.team +
@@ -99,8 +164,8 @@ export function answer(key: Intent, m: Match, b?: Ball) {
           .map((p) => p.name)
           .join(" and ") +
         " — " +
-        runs +
-        " runs, highest in this innings."
+        quantity(runs, "run") +
+        ", highest in this innings."
       );
     }
     case "fours":
@@ -110,9 +175,9 @@ export function answer(key: Intent, m: Match, b?: Ball) {
       return count + " " + label + " in this innings.";
     }
     case "wickets":
-      return s.wickets + " wickets down.";
+      return quantity(s.wickets, "wicket") + " down.";
     case "dots":
-      return m.dots + " dot balls so far.";
+      return quantity(m.dots, "dot ball") + " so far.";
     case "rate":
       return s.legalBalls
         ? "The current run rate is " + s.runRate.toFixed(2) + " per over."
@@ -129,15 +194,15 @@ export function answer(key: Intent, m: Match, b?: Ball) {
           ? m.result
           : need +
             " needed from " +
-            left +
-            " balls at " +
+            quantity(left, "ball") +
+            " at " +
             ((need * 6) / left).toFixed(2) +
             " per over.")
       );
     }
     case "lastOver":
       return s.legalBalls >= 6
-        ? "The last complete over cost " + m.lastOverRuns + " runs."
+        ? "The last complete over cost " + quantity(m.lastOverRuns, "run") + "."
         : "No completed over yet.";
     case "bowler": {
       const high = Math.max(...m.bowlers.map((p) => p.wickets));
@@ -147,8 +212,8 @@ export function answer(key: Intent, m: Match, b?: Ball) {
             .map((p) => p.name)
             .join(" and ") +
             " — " +
-            high +
-            " wickets."
+            quantity(high, "wicket") +
+            "."
         : "No wickets yet.";
     }
     case "batting":
@@ -161,16 +226,16 @@ export function answer(key: Intent, m: Match, b?: Ball) {
     case "partnership":
       return m.ended
         ? m.result
-        : "The current partnership is " + m.partnership + " runs.";
+        : "The current partnership is " + quantity(m.partnership, "run") + ".";
     case "extras":
-      return m.extras + " extras in this innings.";
+      return quantity(m.extras, "extra") + " in this innings.";
     case "bestOver":
       return m.bestOver.over
         ? "Over " +
             m.bestOver.over +
             " cost " +
-            m.bestOver.runs +
-            " runs, the most of any completed over."
+            quantity(m.bestOver.runs, "run") +
+            ", the most of any completed over."
         : "No completed over yet.";
     case "previous":
       return b
@@ -180,9 +245,7 @@ export function answer(key: Intent, m: Match, b?: Ball) {
             ": " +
             (b.wicket
               ? "wicket"
-              : b.batRuns +
-                b.extras +
-                " runs" +
+              : quantity(b.batRuns + b.extras, "run") +
                 (b.extraType ? " (" + b.extraType + ")" : "")) +
             "."
         : "No deliveries yet.";
@@ -407,12 +470,15 @@ export class Gemini {
     const known = localIntent(question);
     if (known !== "unsupported") return known;
     const ai = await this.generate(
-      'Classify one current innings aggregate only. Reject unrelated, ambiguous, hypothetical, historical or player-specific queries. Return {"intent":"one of ' +
-        intents.join(", ") +
-        '"}',
+      "Classify the question about this match. Use leader for the highest individual run total, scoring rankings or leading run getter, even if the question says currently. Use batting ONLY to identify the two players at the crease. Use score for the team total, bowler for most wickets, currentBowler for the player delivering the ball and teams for the fixture. Use unsupported for unrelated, ambiguous, hypothetical, historical or named player questions. Return a JSON object with one intent.",
       question,
       z.object({ intent: z.enum(intents) }),
       "ask",
+      {
+        type: "OBJECT",
+        properties: { intent: { type: "STRING", enum: intents } },
+        required: ["intent"],
+      },
     );
     return ai?.intent ?? "unsupported";
   }

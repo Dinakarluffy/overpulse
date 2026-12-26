@@ -12,6 +12,7 @@ const now = await snapshot();
 assert.ok(now.lastSeq >= start.lastSeq + 2, "Idle alarm stopped");
 const clients = [],
   latencies = [],
+  measured = [],
   live = [],
   replay = [];
 function connect(since, feed, measure = false) {
@@ -21,8 +22,12 @@ function connect(since, feed, measure = false) {
   ws.on("message", (raw) => {
     const b = JSON.parse(raw);
     if (b.type !== "ball") return;
-    if (measure && feed.length < count)
+    if (measure && feed.length < count) {
       latencies.push(Date.now() - Date.parse(b.occurredAt));
+      measured.push(
+        performance.timeOrigin + performance.now() - Date.parse(b.occurredAt),
+      );
+    }
     feed.push(b.seq);
   });
   clients.push(ws);
@@ -59,6 +64,7 @@ assert.deepEqual(
   expected.slice(0, expected.indexOf(seq.at(-1)) + 1),
 );
 latencies.sort((a, b) => a - b);
+measured.sort((a, b) => a - b);
 const window = balls.filter((b) => b.seq >= now.lastSeq && b.seq <= seq.at(-1));
 const gaps = window
   .slice(1)
@@ -67,6 +73,9 @@ console.log({
   size,
   count,
   receipts: latencies.length,
+  min: latencies[0],
+  negatives: latencies.filter((t) => t < 0).length,
+  performanceClockRange: [measured[0], measured.at(-1)],
   p95: latencies[Math.ceil(latencies.length * 0.95) - 1],
   max: latencies.at(-1),
   longestGap: Math.max(...gaps),

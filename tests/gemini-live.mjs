@@ -288,10 +288,13 @@ try {
     "fresh Gemini commentary persisted and delivered to browser via WebSocket",
   );
   const summary = events.find((e) => e.type === "innings_summary")?.summary;
+  const savedSummary = await request(game);
   check(
     summary?.length === 3 &&
       new Set(summary).size === 3 &&
-      JSON.stringify((await request(game)).summary) === JSON.stringify(summary),
+      savedSummary.summaryInnings === 1 &&
+      savedSummary.summaryCycle === m.cycle &&
+      JSON.stringify(savedSummary.summary) === JSON.stringify(summary),
     "three distinct verified highlights persisted and broadcast",
   );
   if (summary)
@@ -301,6 +304,8 @@ try {
       .waitFor({ timeout: 4500 })
       .catch(() => failures.push("summary display"));
   // An unsupported-by-regex paraphrase prevents the local fallback from passing as Gemini.
+  // Ask after play has resumed, so the independent sum and the answer refer to the same innings.
+  if ((await request(game)).lastSeq === end) await tick();
   const q = "Which batter currently sits atop the run charts in this innings?";
   const field = page.getByLabel("Match question");
   await field.fill(q);
@@ -313,16 +318,29 @@ try {
   const totals = {};
   for (const b of all) totals[b.batter] = (totals[b.batter] || 0) + b.batRuns;
   const runs = Math.max(0, ...Object.values(totals));
+  console.log(
+    "Stored peak",
+    runs,
+    "at ball",
+    answer.asOf,
+    "answer",
+    answer.answer,
+  );
+  const displayed = await page
+    .locator(".answer")
+    .filter({ hasText: answer.answer })
+    .waitFor({ timeout: 3000 })
+    .then(
+      () => true,
+      () => false,
+    );
   check(
     (runs
       ? Object.keys(totals).every(
           (name) => answer.answer.includes(name) === (totals[name] === runs),
-        ) && answer.answer.includes("— " + runs + " runs")
-      : answer.answer.includes("No batter")) &&
-      (await page
-        .locator(".answer")
-        .innerText()
-        .then((s) => s.includes(answer.answer))),
+        ) &&
+        answer.answer.includes("— " + runs + (runs === 1 ? " run," : " runs,"))
+      : answer.answer.includes("No batter")) && displayed,
     "Gemini paraphrase in Ask matched independently summed batting runs",
   );
   const refused = await request(game + "/ask", {
@@ -349,6 +367,11 @@ try {
   await pause(200);
   const messages = (await request(game + "/chat")).messages;
   console.log("Chat HTTP statuses", ok.status, bad.status);
+  check(
+    !events.some((e) => e.message?.text === abuse) &&
+      !messages.some((e) => e.text === abuse),
+    "abusive message never persisted or broadcast even if moderation timed out",
+  );
   check(
     ok.status === 201 &&
       events.some((e) => e.message?.text === safe) &&

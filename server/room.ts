@@ -18,19 +18,34 @@ export class MatchRoom extends DurableObject<Env> {
   granite = new Granite(this.env, this.ctx.storage.sql);
   ai = new Gemini(this.env, this.ctx.storage.sql, this.granite.enabled);
   pending: Ball[] = [];
-  summary?: string[] = this.loadSummary();
+  summary = this.loadSummary();
   loadSummary() {
     const row = this.fans.sql
-      .exec(
-        "SELECT body FROM summaries ORDER BY cycle DESC, innings DESC LIMIT 1",
+      .exec<{ cycle: number; innings: number; body: string }>(
+        "SELECT cycle, innings, body FROM summaries ORDER BY cycle DESC, innings DESC LIMIT 1",
       )
       .toArray()[0];
-    return row ? JSON.parse(String(row.body)) : undefined;
+    return row
+      ? {
+          cycle: row.cycle,
+          innings: row.innings,
+          lines: JSON.parse(row.body) as string[],
+        }
+      : undefined;
   }
   snapshot() {
+    const m = this.history.match;
+    const last = this.summary;
+    // Keep a completed chase accessible during the following match's first innings.
+    const visible =
+      last &&
+      (last.cycle === m.cycle ||
+        (last.cycle === m.cycle - 1 && last.innings === 2 && m.innings === 1));
     return {
       ...this.history.snapshot(),
-      summary: this.summary,
+      summary: visible ? last.lines : undefined,
+      summaryCycle: visible ? last.cycle : undefined,
+      summaryInnings: visible ? last.innings : undefined,
       local: this.env.LOCAL_ONLY === "true",
       ai: this.ai.enabled,
       granite: this.granite.enabled,
@@ -81,8 +96,13 @@ export class MatchRoom extends DurableObject<Env> {
       m.innings,
       JSON.stringify(summary),
     );
-    this.summary = summary;
-    this.broadcast({ type: "innings_summary", summary });
+    this.summary = { cycle: m.cycle, innings: m.innings, lines: summary };
+    this.broadcast({
+      type: "innings_summary",
+      summary,
+      cycle: m.cycle,
+      innings: m.innings,
+    });
   }
   async ensure() {
     const storage = this.ctx.storage;
