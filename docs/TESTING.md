@@ -2,6 +2,22 @@
 
 25–26 December 2026 · Windows · Node 24.13 · Wrangler 4.177.0. Synthetic test credentials and local databases are excluded from Git. Opt-in checks used the configured model services.
 
+## Named players, commentary and recovery on 26 December
+
+[Live release](https://overpulse.dinakarans862.workers.dev) `6c51df11-65e4-4381-bcd2-7503c161663b`. Type checking, 83 unit tests, the production build and Worker dry-run passed. The isolated suite covered sign-in, a 20-way prediction race, settlement, chat moderation and rate limiting, two-tab delivery, offline reload, simulated microphone and notification events, and the full match loop. The local 50-client run received all 650 updates with an upper bound below 36 ms.
+
+| Live check | Evidence |
+|---|---|
+| Mobile shortcuts | Both controls were on screen at 390 px and moved focus to the intended section. The live layout fit 320–1360 px. |
+| Ask the match | At delivery 14553, the answer for A. Rao was 30 off 21 while I. Singh led with 57. At 14554 the server returned S. Iyer's 27 off 14, seven wickets lost by India and Australia's previous 187/4. All agreed with independent counts. A fictional name was declined. |
+| Commentary | The sweep restored lines for 740, 6813, 6814, 12633 and 12817. A read through delivery 14559 found 13,507 fresh selections, 1,052 reused selections and no missing lines. No sequence or score mismatches were found. The maximum simulator gap was 2.679 s. Recent pairs can still be awaiting inference. |
+| Stalled socket | With a deliberately withheld live message and blocked close handshake, the browser recovered delivery 14561 by HTTP 579 ms after interception. A replacement socket resumed at that cursor and continued in order. This test measures browser recovery separately from raw WebSocket delivery. |
+| Returning fan | The current and archived batting tables each listed 11 players. All 14 deliveries, four fours, one six and one wicket matched the filters. At ball 14569 all five answers checked against the log, including the previous six-wicket win. A reconnect replayed 14570–14573 in order. Offline reload displayed 14573 and disabled predictions. |
+
+**The 50-client public timing check failed.** All 2,000 receipts arrived in order, with 170 ordered events on the replay socket. Of 50 arrivals during initial synchronization, 27 were definitely late. Of 1,950 after synchronization, 58 were definitely late. Across both groups 58 more were inconclusive and 1,857 were within the target even at the upper bound. Upper bounds were 210 ms at the median, 1,190 ms at the 95th percentile and 6,386 ms at maximum. The longest simulator interval was 2.502 seconds. The HTTP recovery path is excluded from these socket measurements.
+
+A separate run waited for all 50 sockets to synchronize and used no other browser tests. All 1,000 receipts for deliveries 14614–14633 were ordered. With 208 ms of clock uncertainty, 939 were within one second, 48 were definitely late and 13 were inconclusive. The maximum upper bound was 8.711 seconds. The timing problem is still present after connection setup.
+
 ## Fast T20 and score recaps on 26 December
 
 The revised sampling rules passed type checking, 81 unit tests, the production build and a local Worker dry-run. The browser walkthrough covered 320–1360 px widths, phase changes, the previous over, a first-innings collapse, a chase won on a no-ball, a new match, dismissal, reload and automatic recap expiry after five new deliveries. Contract, settlement, device and reconnect tests passed in isolated databases.
@@ -14,7 +30,7 @@ The scoring check used the actual `simulateBall` function for 50,000 first innin
 
 During a public transition India finished at 202/3. The card showed the target of 203 and initial required rate of 10.15. After the first ball the live display showed 201 required from 119. The card disappeared automatically as play continued.
 
-The final build on [OverPulse](https://overpulse.dinakarans862.workers.dev) is `7362afc4-f04a-4142-901b-15a28adc30b1`. The mobile and desktop scoreboards rendered with external stylesheet requests blocked. In Chrome, an intercepted delivery at sequence 12833 was recovered over HTTP 477 ms after interception. The delayed original was released and the next live update arrived in order. This measures browser recovery separately from socket transport time. A check of sequences 11982–12831 found no gaps or scoring discrepancies. The longest interval was 2.679 seconds across releases.
+The earlier [OverPulse](https://overpulse.dinakarans862.workers.dev) build was `7362afc4-f04a-4142-901b-15a28adc30b1`. The mobile and desktop scoreboards rendered with external stylesheet requests blocked. In Chrome, an intercepted delivery at sequence 12833 was recovered over HTTP 477 ms after interception. The delayed original was released and the next live update arrived in order. This measures browser recovery separately from socket transport time. A check of sequences 11982–12831 found no gaps or scoring discrepancies. The longest interval was 2.679 seconds across releases.
 
 An experiment spaced large broadcasts across small groups. All 2,000 arrivals were ordered but 24 were definitely late, with a maximum upper bound of 3,797 ms. We removed the artificial delays and restored immediate sends. The final implementation shares serialized join frames until the public state changes and can serve short gaps directly from committed recent deliveries. A local test of 50 sockets and 13 balls received all 650 events, with a maximum upper bound of 31 ms.
 

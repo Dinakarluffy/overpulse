@@ -1,4 +1,5 @@
 import {
+  names,
   type Ball,
   type Match,
   type FinishedMatch,
@@ -140,7 +141,14 @@ export function teamAnswer(input: string, current: Match, first?: Match) {
   const score =
     /^(what('s| is| was) (the )?)?(team (current )?(score|total)|(score|total) (of|for|in) team)$/.test(
       question,
-    ) || /^how (much|many runs) did team (score|make)$/.test(question);
+    ) ||
+    /^(how much|how many runs|what) (did|has|have) team (score|make|scored|made)$/.test(
+      question,
+    );
+  const wickets =
+    /^(how many wickets (has|have|had|did) team (lost|lose)|team wickets( lost)?|wickets (lost by|down for) team)$/.test(
+      question,
+    );
   const leader =
     /^(who (is|was) (the )?)?(team (top|highest) scorer|(top|highest) scorer (for|in) team)$/.test(
       question,
@@ -151,7 +159,7 @@ export function teamAnswer(input: string, current: Match, first?: Match) {
     /^how many runs (does|do) team (need|require)( to win)?$/.test(question)
   )
     return answer("required", current);
-  if (!score && !leader) return refusal;
+  if (!score && !leader && !wickets) return refusal;
   if (innings === 2 && current.innings === 1)
     return "Australia have not batted yet.";
   const card = current.innings === innings ? current : first;
@@ -159,6 +167,7 @@ export function teamAnswer(input: string, current: Match, first?: Match) {
     return refusal;
   const team = teamNames[card.team];
   if (leader) return team + " · " + answer("leader", card);
+  if (wickets) return team + " · " + answer("wickets", card);
   const s = card.score;
   return (
     team +
@@ -173,6 +182,90 @@ export function teamAnswer(input: string, current: Match, first?: Match) {
 }
 const quantity = (value: number, unit: string) =>
   value + " " + unit + (value === 1 ? "" : "s");
+
+// A generic intent has no player field. Never let it discard a named subject.
+const roster = names.flat().map((name) => name.toLowerCase().split(". ")[1]);
+function playerAnswer(q: string, cards: Match[]) {
+  const key = (name: string) => name.toLowerCase().replace(/[.\s]/g, "");
+  const subject = q.replace(
+    / (so far|today|right now|in (this|the) (match|innings))$/,
+    "",
+  );
+  const who =
+    subject.match(
+      /^(?:how many runs (?:has|have|did)|what (?:has|did)|how much (?:has|did)) (.+?) (?:score|scored|make|made)$/,
+    )?.[1] ??
+    subject.match(
+      /^(?:what(?:'s| is| was) (?:the )?)?(?:score|runs|batting score) (?:of|for|by) (.+)$/,
+    )?.[1] ??
+    subject.match(
+      /^(?:what(?:'s| is| was) )?(.+?)'s (?:score|runs|batting score|strike rate)$/,
+    )?.[1] ??
+    subject.match(
+      /^how many (?:balls|sixes|fours|boundaries) (?:has|did) (.+?) (?:face|faced|hit)$/,
+    )?.[1] ??
+    subject.match(
+      /^(?:what(?:'s| is) )?(?:the )?strike rate (?:of|for) (.+)$/,
+    )?.[1];
+  if (!who) {
+    const words = q.split(/[^a-z]+/);
+    if (
+      roster.some((name) => words.includes(name)) ||
+      /\b[a-z]\.\s*[a-z]+/.test(q)
+    )
+      return refusal;
+    return undefined;
+  }
+  const live = cards.at(-1)!;
+  const scope = /in (this|the) innings$/.test(q) ? [live] : cards;
+  const matches = scope
+    .flatMap((c) => c.batters)
+    .filter(
+      (p) =>
+        key(p.name) === key(who) || p.name.split(". ")[1].toLowerCase() === who,
+    );
+  const p = /^(this (batsman|batter)|the striker)$/.test(who)
+    ? live.ended
+      ? undefined
+      : live.batters[live.striker]
+    : matches.length === 1
+      ? matches[0]
+      : undefined;
+  if (!p) return refusal;
+  if (!p.balls && !p.out && !p.runs)
+    return p.name + " has not faced a ball yet.";
+  if (subject.startsWith("how many boundaries ")) {
+    const count = p.fours + p.sixes;
+    return (
+      p.name +
+      " · " +
+      count +
+      (count === 1 ? " boundary" : " boundaries") +
+      " (" +
+      quantity(p.fours, "four") +
+      ", " +
+      p.sixes +
+      (p.sixes === 1 ? " six" : " sixes") +
+      ")."
+    );
+  }
+  if (subject.startsWith("how many fours "))
+    return p.name + " · " + quantity(p.fours, "four") + ".";
+  if (subject.startsWith("how many sixes "))
+    return p.name + " · " + p.sixes + (p.sixes === 1 ? " six." : " sixes.");
+  if (subject.includes("strike rate"))
+    return p.balls
+      ? p.name + " · Strike rate " + ((p.runs * 100) / p.balls).toFixed(2) + "."
+      : refusal;
+  return (
+    p.name +
+    " — " +
+    quantity(p.runs, "run") +
+    " off " +
+    quantity(p.balls, "ball") +
+    (p.out ? ", out." : ".")
+  );
+}
 // Only named facts can bypass the intent classifier. Always compute from the
 // current scorebooks; a cached text answer would be stale on the next ball.
 export function matchAnswer(
@@ -181,7 +274,7 @@ export function matchAnswer(
   first?: Match,
   previous?: FinishedMatch,
 ) {
-  const q = normalizeQuestion(input);
+  let q = normalizeQuestion(input);
   if (
     /^(who won (the )?(last|previous) match|(last|previous) match result)$/.test(
       q,
@@ -190,6 +283,38 @@ export function matchAnswer(
     return previous && previous.second.cycle === m.cycle - 1
       ? "Previous match · " + resultLine(previous.second) + "."
       : "No previous match is recorded yet.";
+  const archive = /\b(?:last|previous) (?:match|game)\b/.test(q);
+  if (archive) {
+    if (
+      !previous ||
+      previous.second.cycle !== m.cycle - 1 ||
+      previous.first.cycle !== previous.second.cycle
+    )
+      return "No previous match is recorded yet.";
+    q = q
+      .replace(
+        /^(?:in |for )?(?:the )?(?:previous|last) (?:match|game)[, ]+/,
+        "",
+      )
+      .replace(
+        / (?:in |during |from |of )?(?:the )?(?:previous|last) (?:match|game)$/,
+        "",
+      );
+    const response =
+      teamAnswer(q, previous.second, previous.first) ??
+      playerAnswer(q, [previous.first, previous.second]);
+    if (response && response !== refusal) return "Previous match · " + response;
+    if (
+      /^(?:what was (?:the )?)?(?:final )?(?:score|scorecard|scores)$/.test(q)
+    )
+      return (
+        "Previous match · " +
+        teamAnswer("India score", previous.second, previous.first) +
+        " " +
+        teamAnswer("Australia score", previous.second, previous.first)
+      );
+    return refusal;
+  }
   const cards = m.innings === 2 && first?.cycle === m.cycle ? [first, m] : [m];
   const batters = cards.flatMap((x) => x.batters);
   if (
@@ -277,30 +402,7 @@ export function matchAnswer(
     )
   )
     return answer("required", m);
-  const boundaries = q.match(/^how many boundaries (has|did) (.+) hit$/);
-  if (boundaries) {
-    const name = boundaries[2].replace(/\./g, "");
-    const p = /^(this (batsman|batter)|the striker)$/.test(name)
-      ? m.ended
-        ? undefined
-        : m.batters[m.striker]
-      : batters.find((b) => b.name.toLowerCase().replace(/\./g, "") === name);
-    if (!p) return refusal;
-    const total = p.fours + p.sixes;
-    return (
-      p.name +
-      " · " +
-      total +
-      (total === 1 ? " boundary" : " boundaries") +
-      " (" +
-      quantity(p.fours, "four") +
-      ", " +
-      p.sixes +
-      (p.sixes === 1 ? " six" : " sixes") +
-      ")."
-    );
-  }
-  return teamAnswer(input, m, first);
+  return teamAnswer(input, m, first) ?? playerAnswer(q, cards);
 }
 export function answer(key: Intent, m: Match, b?: Ball) {
   const s = m.score;

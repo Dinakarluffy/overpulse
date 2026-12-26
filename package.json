@@ -13,6 +13,7 @@
     "contract": "node tests/contract.mjs",
     "browser": "node tests/browser.mjs",
     "device-test": "npm run build && wrangler deploy --dry-run --outdir .local/bundle && node tests/device.mjs",
+    "repair-test": "wrangler deploy --dry-run --outdir .local/bundle && node tests/commentary-repair.mjs",
     "settlement": "node tests/settlement.mjs",
     "admin-test": "wrangler deploy --dry-run --outdir .local/bundle && node tests/admin.mjs",
     "gemini-test": "npm run build && wrangler deploy --dry-run --outdir .local/bundle && node tests/gemini-live.mjs",

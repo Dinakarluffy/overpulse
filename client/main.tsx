@@ -5,6 +5,8 @@ import {
   Trophy,
   UserRound,
   Radio,
+  Target,
+  Sparkles,
   WifiOff,
 } from "lucide-react";
 import { useLive, api, path } from "./live";
@@ -145,6 +147,16 @@ function App() {
             <Hero m={m} status={status} notify={alerts} on={alertOn} />
             {!offline && <MatchRecap m={m} />}
             <PreviousMatch key={m.cycle} m={m} />
+            <div className="fan-shortcuts">
+              <a href="#prediction">
+                <Target size={16} />
+                Predict the over
+              </a>
+              <a href="#match-question">
+                <Sparkles size={16} />
+                Ask the match
+              </a>
+            </div>
             <div className="grid">
               <div className="column">
                 <div className="tabs">

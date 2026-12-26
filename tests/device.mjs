@@ -150,7 +150,12 @@ try {
     };
     // Drop one live message without closing TCP. Release the late original
     // after HTTP recovery to check that the client never displays it twice.
+    window.sockets = [];
     window.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        window.sockets.push(this);
+      }
       set onmessage(fn) {
         super.onmessage = (e) => {
           if (window.dropNext && JSON.parse(e.data).type === "ball") {
@@ -177,6 +182,25 @@ try {
   await page.evaluate(() => window.release());
   assert.equal(await page.locator(".delivery").count(), 2);
   console.log("PASS silent WebSocket stall, HTTP recovery and late duplicate");
+  await page.evaluate(() => {
+    const old = window.sockets.at(-1);
+    window.closeOriginal = old.close.bind(old);
+    old.close = () => {};
+  });
+  await page.waitForFunction(
+    () => window.sockets.length >= 2 && window.sockets.at(-1).readyState === 1,
+  );
+  await page.locator(".live:not(.waiting)").waitFor();
+  assert.equal(
+    await page.evaluate(() =>
+      new URL(window.sockets.at(-1).url).searchParams.get("since"),
+    ),
+    "2",
+  );
+  await page.evaluate(() => window.closeOriginal());
+  console.log(
+    "PASS stalled close handshake does not prevent a new connection at the last verified sequence",
+  );
   await btn("Voice question").click();
   await btn("Cancel voice input").waitFor();
   await page.evaluate(() =>

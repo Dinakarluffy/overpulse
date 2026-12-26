@@ -782,7 +782,44 @@ dialog::backdrop {
     width: 18%;
   }
 }
+.fan-shortcuts {
+  display: none;
+}
 @media (max-width: 800px) {
+  .fan-shortcuts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 0 0 10px;
+  }
+  .fan-shortcuts a {
+    background: white;
+    border: 1px solid #d7e1f7;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    color: #2447bf;
+    font-size: 13px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .fan-shortcuts a:last-child {
+    color: #6234c9;
+    border-color: #e1daff;
+  }
+  .fan-shortcuts a:focus-visible {
+    outline: 3px solid #4688fa;
+  }
+  #prediction {
+    scroll-margin-top: 12px;
+  }
+  #match-question {
+    scroll-margin-top: 120px;
+    font-size: 16px;
+  }
   .bar {
     flex-wrap: wrap;
     padding-top: 12px;

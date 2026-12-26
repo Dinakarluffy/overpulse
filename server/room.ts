@@ -69,7 +69,7 @@ export class MatchRoom extends DurableObject<Env> {
       granite: this.granite.enabled,
     };
   }
-  async enrich(balls: Ball[]) {
+  async enrich(balls: Ball[], repair = false) {
     const lines = await (this.granite.enabled ? this.granite : this.ai).lines(
       balls,
     );
@@ -103,8 +103,39 @@ export class MatchRoom extends DurableObject<Env> {
         b.source = line.source;
         b.provider = line.provider;
       }
-      this.broadcast({ type: "commentary", ...line });
+      if (!repair || b) this.broadcast({ type: "commentary", ...line });
     }
+  }
+  private scanBlock = 0;
+  private scanAfter = 0;
+  // A restart can drop the in-memory batch between a commit and inference.
+  // Revisit small windows in order. Leave the last 12 balls to live AI.
+  async repairCommentary() {
+    const through = this.history.match.lastSeq - 12;
+    if (
+      through < 1 ||
+      !this.granite.enabled ||
+      this.env.LOCAL_PREVIEW === "true" ||
+      Date.now() < this.scanAfter
+    )
+      return;
+    const lastBlock = Math.floor((through - 1) / 64);
+    const low = this.scanBlock;
+    const high = Math.min(lastBlock, low + 15);
+    const missing = this.history.missingLines(low, high, through);
+    this.scanBlock = high === lastBlock ? 0 : high + 1;
+    if (high === lastBlock) this.scanAfter = Date.now() + 300000;
+    if (!missing.length) return;
+    // Repairs also pass through Granite's regular daily budget and cooldown.
+    const day = "repair:" + new Date().toISOString().slice(0, 10);
+    const slot = this.fans.sql
+      .exec(
+        "INSERT INTO usage(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1 WHERE n<96 RETURNING n",
+        day,
+      )
+      .toArray();
+    if (!slot.length) return;
+    await this.enrich(missing, true);
   }
   async summarize(m: Match) {
     const summary = await this.ai.highlights(m);
@@ -139,6 +170,12 @@ export class MatchRoom extends DurableObject<Env> {
     }
     this.tick();
     await this.ctx.storage.setAlarm(this.history.match.lastAt + period);
+    this.ctx.waitUntil(
+      this.repairCommentary().catch(() => {
+        this.scanAfter = Date.now() + 300000;
+        console.warn("Commentary repair deferred");
+      }),
+    );
   }
   tick() {
     const m = this.history.match;

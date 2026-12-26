@@ -107,15 +107,20 @@ export function useLive() {
                 b.cycle !== current!.cycle || b.innings !== current!.innings,
             )
           ) {
-            s.close();
+            reconnect();
             return;
           }
           for (const ball of balls) {
             if (!applyBall(ball)) {
-              s.close();
+              reconnect();
               return;
             }
           }
+          // A delayed original or the next live event will clear this timer.
+          // Otherwise switch connections while we still have a fresh cursor.
+          fallback = window.setTimeout(() => {
+            if (active && ws === s) reconnect();
+          }, 650);
         } catch {
           // The independent watchdog still reconnects an unresponsive socket.
         }
@@ -184,6 +189,11 @@ export function useLive() {
     }
     function reconnect() {
       if (!active) return;
+      // Do not wait for a close handshake on a broken connection. Late
+      // messages from this socket are ignored by the identity check.
+      const old = ws;
+      ws = undefined;
+      old?.close();
       clearTimeout(fallback);
       clearTimeout(timer);
       setStatus(navigator.onLine ? "Reconnecting" : "Offline");
@@ -243,7 +253,7 @@ export function useLive() {
               return;
             }
             if (item.seq !== cursor + 1) {
-              s.close();
+              reconnect();
               return;
             }
             // Replay ends in a canonical state. Don't flash intermediate scores.
@@ -255,14 +265,14 @@ export function useLive() {
               return;
             }
             if (!applyBall(item)) {
-              s.close();
+              reconnect();
               return;
             }
             armRecovery(s, item.occurredAt);
           }
           if (item.type === "state") {
             if (item.snapshot.lastSeq !== cursor) {
-              s.close();
+              reconnect();
               return;
             }
             snapshot(item.snapshot);
@@ -349,7 +359,6 @@ export function useLive() {
       })
       .catch(() => {});
     const offline = () => {
-      ws?.close();
       reconnect();
     };
     const online = () => {
@@ -357,7 +366,7 @@ export function useLive() {
       void start();
     };
     const watchdog = window.setInterval(() => {
-      if (ws && performance.now() - last > 5300) ws.close();
+      if (ws && performance.now() - last > 5300) reconnect();
     }, 500);
     const visible = () => {
       if (
@@ -365,7 +374,7 @@ export function useLive() {
         ws?.readyState === WebSocket.OPEN &&
         performance.now() - last > 3100
       )
-        ws.close();
+        reconnect();
     };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("online", online);

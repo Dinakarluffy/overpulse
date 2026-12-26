@@ -205,6 +205,8 @@ try {
   assert.equal(mine.runs, 0);
   assert.equal(mine.points, 10);
   assert.match(await text(".situation"), /Target 11/);
+  await ask("How many runs has A. Rao scored?", /A\. Rao .*1 run off/);
+  await ask("How many wickets has India lost?", /India .*10 wickets/);
   assert.match(await text(".recap"), /Australia chasing 11/);
   assert.match(await text(".recap"), /Top scorer/);
   assert.match(await text(".recap"), /Best bowling/);
@@ -259,6 +261,8 @@ try {
     }
   }
   await button("Australia 10/0").click();
+  // The public question route allows five requests per ten seconds.
+  await page.waitForTimeout(10100);
   await button("Dismiss summary").click();
   assert.equal(await page.locator(".recap").count(), 0);
   assert.equal(await page.locator(".strike").count(), 1);
@@ -301,6 +305,10 @@ try {
   await mf.setOptions(config());
   await ready();
   assert.match(await text(".recap.final"), /Australia win by 10 wickets/);
+  await ask(
+    "What did Australia score in the previous match?",
+    /Previous match .*Australia finished on 11\/0/,
+  );
   await page.setViewportSize({ width: 360, height: 840 });
   await page.screenshot({ path: ".local/new-home.png", fullPage: true });
   await button("Dismiss summary").click();

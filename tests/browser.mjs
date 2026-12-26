@@ -62,6 +62,20 @@ try {
     );
   }
   const question = page.getByLabel("Match question");
+  await page.getByRole("link", { name: "Predict the over" }).click();
+  assert.ok(
+    await page
+      .locator("#prediction")
+      .evaluate((el) => el.getBoundingClientRect().top < innerHeight),
+  );
+  await page.getByRole("link", { name: "Ask the match" }).click();
+  assert.ok(
+    await question.evaluate(
+      (el) =>
+        document.activeElement === el &&
+        el.getBoundingClientRect().top < innerHeight,
+    ),
+  );
   await question.fill("which teams are playing");
   await question.press("Enter");
   await page

@@ -99,6 +99,28 @@ export class History {
       .toArray()[0];
     return row ? JSON.parse(String(row.data)) : [];
   }
+  // Inspect a bounded range of blocks. Only decode blocks with missing lines.
+  missingLines(low: number, high: number, through: number): Ball[] {
+    const rows = this.sql.exec<{ id: number }>(
+      `SELECT b.id FROM blocks b LEFT JOIN notes n ON n.block=b.id
+       WHERE b.id BETWEEN ? AND ?
+       AND json_array_length(b.data)>coalesce(json_array_length(n.lines),0)
+       ORDER BY b.id DESC`,
+      low,
+      high,
+    );
+    const missing: Ball[] = [];
+    for (const { id } of rows.toArray()) {
+      for (const ball of this.range(
+        id * 64,
+        Math.min(through, (id + 1) * 64),
+      )) {
+        if (!ball.commentary) missing.push(ball);
+        if (missing.length === 2) return missing;
+      }
+    }
+    return missing;
+  }
   *range(since: number, end: number): Generator<Ball> {
     for (let i = block(since + 1); i <= block(end); i++) {
       const note = this.sql

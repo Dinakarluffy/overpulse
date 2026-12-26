@@ -208,7 +208,7 @@ export function Predict({
     }
   }
   return (
-    <section className="panel prediction">
+    <section className="panel prediction" tabIndex={-1} id="prediction">
       <div className="line">
         <h2>
           <Target />
@@ -468,6 +468,7 @@ export function Ask({ offline, ai }: { offline: boolean; ai: boolean }) {
         }}
       >
         <input
+          id="match-question"
           aria-label="Match question"
           readOnly={busy || listening}
           maxLength={200}
